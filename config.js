@@ -13,7 +13,7 @@
        │▒▒│     \   \       /   /      │
        │▒▒│      '.  '-----'  .'       │
        │▒▒│        '-.......-'         │
-       │▒▒│   ▶ 73 CDs                 │
+       │▒▒│   ▶ 77 CDs                 │
        ╰──┴────────────────────────────╯
 
 */
@@ -68,9 +68,13 @@ window.ShelfConfig = {
     ShowIntro: true,          // short loading counter, then the wall swings into place
     ShowHoverCaption: true,   // album + artist follow the mouse over a CD (mouse only)
 
-    // Which view opens first: "Wall" (the shelves) or "Wheel" (the spinning ring).
-    // Visitors switch with the toggle at the top right; the wheel also opens at page#wheel.
+    // Which view opens first: "Wall" (the shelves), "Wheel" (the spinning ring) or "Crate" (the flip-through rack).
+    // Visitors switch with the toggle at the top right; page#wheel and page#crate open those views directly.
     DefaultView: "Wall",
+
+    // The look the site opens with: "Night" (the record room after hours) or "Day" (a record shop in daylight).
+    // Visitors can switch with the sun / moon button, top right; their own choice is remembered on their device.
+    DefaultTheme: "Night",
 
     // Zoom (pinch on touch / trackpad, or Ctrl / Cmd + scroll).
     StartZoom: 0.65,          // how zoomed in the wall opens: below 1 = zoomed out, 1 = full size

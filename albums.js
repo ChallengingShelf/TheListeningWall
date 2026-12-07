@@ -13,7 +13,7 @@
        │▒▒│     \   \       /   /      │
        │▒▒│      '.  '-----'  .'       │
        │▒▒│        '-.......-'         │
-       │▒▒│   ▶ 73 CDs                 │
+       │▒▒│   ▶ 77 CDs                 │
        ╰──┴────────────────────────────╯
 
 */
@@ -2124,5 +2124,110 @@ window.CdCollection = [
         SpotifyAlbumUrl: "",
         SpotifyArtistUrl: "",
         TrackList: []
+    },
+    {
+        AlbumNumber: 75,
+        AlbumName: "Life's a Beach",
+        ArtistName: "Easy Life",
+        AlbumDate: "28 May 2021",
+        AlbumYear: 2021,
+        NumberOfTracks: 12,
+        AlbumLength: "34:15",
+        FrontCoverImage: "covers/75-front.webp",
+        BackCoverImage: "covers/75-back.webp",
+        SpotifyAlbumUrl: "",
+        SpotifyArtistUrl: "",
+        TrackList: [
+            { TrackName: "A Message to Myself", TrackLength: "2:08" },
+            { TrackName: "Have a Great Day", TrackLength: "3:22" },
+            { TrackName: "Ocean View", TrackLength: "2:54" },
+            { TrackName: "Skeletons", TrackLength: "2:58" },
+            { TrackName: "Daydreams", TrackLength: "2:35" },
+            { TrackName: "Life's a Beach (Interlude)", TrackLength: "0:33" },
+            { TrackName: "Living Strange", TrackLength: "2:31" },
+            { TrackName: "Compliments", TrackLength: "3:26" },
+            { TrackName: "Lifeboat", TrackLength: "2:28" },
+            { TrackName: "Nightmares", TrackLength: "3:27" },
+            { TrackName: "Homesickness", TrackLength: "3:33" },
+            { TrackName: "Music to Walk Home To", TrackLength: "4:20" }
+        ]
+    },
+    {
+        AlbumNumber: 76,
+        AlbumName: "It Goes On",
+        ArtistName: "Westside Cowboy",
+        AlbumDate: "21 August 2026",
+        AlbumYear: 2026,
+        NumberOfTracks: 11,
+        AlbumLength: "35:05",
+        FrontCoverImage: "covers/76-front.webp",
+        BackCoverImage: "covers/76-back.webp",
+        SpotifyAlbumUrl: "",
+        SpotifyArtistUrl: "",
+        TrackList: [
+            { TrackName: "Kick Stones (The Boys)", TrackLength: "3:56" },
+            { TrackName: "Paperchains", TrackLength: "2:51" },
+            { TrackName: "Dobro", TrackLength: "2:45" },
+            { TrackName: "Well Done Kid, You Did It", TrackLength: "3:27" },
+            { TrackName: "Worried Age", TrackLength: "3:58" },
+            { TrackName: "Big Wheels", TrackLength: "3:17" },
+            { TrackName: "Pin Up Boys", TrackLength: "2:45" },
+            { TrackName: "Coyote", TrackLength: "3:18" },
+            { TrackName: "Patchwork", TrackLength: "3:22" },
+            { TrackName: "Take My Leaving As I Love You", TrackLength: "2:43" },
+            { TrackName: "You Could Have Died There On The Dancefloor", TrackLength: "2:43" }
+        ]
+    },
+    {
+        AlbumNumber: 77,
+        AlbumName: "Cub",
+        ArtistName: "Wunderhorse",
+        AlbumDate: "16 September 2022",
+        AlbumYear: 2022,
+        NumberOfTracks: 11,
+        AlbumLength: "37:53",
+        FrontCoverImage: "covers/77-front.webp",
+        BackCoverImage: "covers/77-back.webp",
+        SpotifyAlbumUrl: "https://open.spotify.com/album/1QNeya5YNW3oiuUi7B54y7",
+        SpotifyArtistUrl: "",
+        TrackList: [
+            { TrackName: "Butterflies", TrackLength: "3:25" },
+            { TrackName: "Leader of the Pack", TrackLength: "3:03" },
+            { TrackName: "Purple", TrackLength: "3:22" },
+            { TrackName: "Atlantis", TrackLength: "2:31" },
+            { TrackName: "17", TrackLength: "3:13" },
+            { TrackName: "Teal", TrackLength: "3:11" },
+            { TrackName: "Poppy", TrackLength: "4:33" },
+            { TrackName: "Mantis", TrackLength: "2:58" },
+            { TrackName: "Girl Behind the Glass", TrackLength: "3:16" },
+            { TrackName: "Morphine", TrackLength: "4:54" },
+            { TrackName: "Epilogue", TrackLength: "3:27" }
+        ]
+    },
+    {
+        AlbumNumber: 78,
+        AlbumName: "Dopamine Chamber",
+        ArtistName: "Fontaines D.C.",
+        AlbumDate: "16 October 2026",
+        AlbumYear: 2026,
+        NumberOfTracks: 11,
+        AlbumLength: "43:53",
+        FrontCoverImage: "covers/78-front.webp",
+        BackCoverImage: "covers/78-back.webp",
+        SpotifyAlbumUrl: "",
+        SpotifyArtistUrl: "",
+        TrackList: [
+            { TrackName: "Six Shot Morning", TrackLength: "4:56" },
+            { TrackName: "Marianne", TrackLength: "3:45" },
+            { TrackName: "Mimesis", TrackLength: "3:51" },
+            { TrackName: "Happy for You", TrackLength: "3:48" },
+            { TrackName: "Demolition", TrackLength: "3:19" },
+            { TrackName: "Tongue", TrackLength: "3:13" },
+            { TrackName: "One Man", TrackLength: "4:58" },
+            { TrackName: "Where Is Gone? (with ROSALÍA)", TrackLength: "5:16" },
+            { TrackName: "You Miss Me", TrackLength: "3:35" },
+            { TrackName: "Japan", TrackLength: "3:15" },
+            { TrackName: "Intimate", TrackLength: "3:57" }
+        ]
     }
 ];

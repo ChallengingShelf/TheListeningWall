@@ -13,7 +13,7 @@
        │▒▒│     \   \       /   /      │
        │▒▒│      '.  '-----'  .'       │
        │▒▒│        '-.......-'         │
-       │▒▒│   ▶ 73 CDs                 │
+       │▒▒│   ▶ 77 CDs                 │
        ╰──┴────────────────────────────╯
 
 */
@@ -56,7 +56,8 @@
         MouseParallax: 1,
         ShowIntro: true,
         ShowHoverCaption: true,
-        DefaultView: "Wall",
+        DefaultView: "Wall", // "Wall", "Wheel" or "Crate"
+        DefaultTheme: "Night", // "Night" or "Day"; a visitor's own pick (day / night button) wins
     }, window.ShelfConfig || {});
 
     const ListeningRoomElement = document.getElementById("ListeningRoom");
@@ -126,22 +127,31 @@
     // become a script link or break out of a CSS url("…").
 
     // Spotify links: only real https://open.spotify.com/… addresses are used as they are
+    // (no other site, no user:password@ or port tricks, nothing but a normal https link)
+    const SPOTIFY_HOST = "open.spotify.com";
     function IsSafeSpotifyUrl(Url) {
+        if (typeof Url !== "string" || !Url || Url.length > 300) return false;
         try {
-            const ParsedUrl = new URL(String(Url));
-            return ParsedUrl.protocol === "https:" && ParsedUrl.hostname === "open.spotify.com";
+            const ParsedUrl = new URL(Url);
+            return ParsedUrl.protocol === "https:" && ParsedUrl.hostname === SPOTIFY_HOST &&
+                !ParsedUrl.username && !ParsedUrl.password && !ParsedUrl.port;
         } catch {
             return false;
         }
     }
 
-    // Photo paths: a plain relative path (covers/01-front.webp) or an https:// address.
-    // No other schemes (javascript:, data:, …), quotes, brackets, backslashes or control characters.
+    // Photo paths: only a plain relative path to a file on this site, such as covers/01-front.webp.
+    // Letters, numbers, spaces, - _ . / only: no web addresses (so no visitor is tracked by another
+    // site's images), no schemes (javascript:, data:…), no ../ climbing out of the folder, nothing that
+    // could break out of a CSS url("…").
+    const SAFE_ASSET_PATH_PATTERN = /^(?!\/)(?!.*\.\.)[A-Za-z0-9 _\-.\/]{1,200}$/;
     function IsSafeAssetPath(AssetPath) {
-        const PathText = String(AssetPath || "");
-        if (!PathText || /["'()\\<>\u0000-\u001f]/.test(PathText) || PathText.startsWith("//")) return false;
-        const SchemeMatch = PathText.match(/^([a-z][a-z0-9+.-]*):/i);
-        return !SchemeMatch || SchemeMatch[1].toLowerCase() === "https";
+        return typeof AssetPath === "string" && SAFE_ASSET_PATH_PATTERN.test(AssetPath);
+    }
+
+    // Settings from config.js that pick from a fixed list: anything else falls back to the default
+    function PickAllowedValue(Value, AllowedValues, DefaultValue) {
+        return AllowedValues.includes(Value) ? Value : DefaultValue;
     }
 
     function CreateSvgIcon(PathData, CircleData) {
@@ -352,7 +362,7 @@
     function ApplyWoodPhotoTexture() {
         if (!ShelfConfig.WoodTextureImage) return;
         if (!IsSafeAssetPath(ShelfConfig.WoodTextureImage)) {
-            console.warn("[ListeningWall] WoodTextureImage must be a plain path such as \"textures/walnut.jpg\" (or an https:// address).");
+            console.warn("[ListeningWall] WoodTextureImage must be a plain path to a file on this site, such as \"textures/walnut.jpg\".");
             return;
         }
         const WoodPhoto = new Image();
@@ -775,12 +785,13 @@
         EdgeScrollState.Y = AmountY;
         if (!WasScrolling && (AmountX || AmountY)) {
             if (IsWheelViewActive()) RequestWheelFrame();
+            else if (IsCrateViewActive()) RequestCrateFrame();
             else RequestMotionFrame();
         }
     }
 
     function StepCamera(FrameScale) {
-        const EdgeScroll = CameraState.IsDragging || IsWheelViewActive() ? { X: 0, Y: 0 } : GetEdgeScrollAmount();
+        const EdgeScroll = CameraState.IsDragging || !IsWallViewActive() ? { X: 0, Y: 0 } : GetEdgeScrollAmount();
         const IsEdgeScrolling = !!(EdgeScroll.X || EdgeScroll.Y);
         if (IsEdgeScrolling) {
             const EdgeSpeed = ShelfConfig.KeyboardPanSpeed * 0.4 * ShelfConfig.EdgeScrollSpeed; // an unhurried drift
@@ -935,7 +946,7 @@
     }
     function HandleGestureChange(GestureEvent) {
         GestureEvent.preventDefault();
-        if (IsAlbumDetailsOpen() || IsWheelViewActive()) return;
+        if (IsAlbumDetailsOpen() || !IsWallViewActive()) return;
         ZoomCameraAboutPoint(GestureStartScale * GestureEvent.scale, GestureEvent.clientX, GestureEvent.clientY);
     }
 
@@ -1111,7 +1122,8 @@
         if (KeyboardEvent.metaKey || KeyboardEvent.ctrlKey || KeyboardEvent.altKey) return;
 
         if (KeyboardEvent.key === "Escape") {
-            if (IsAlbumDetailsOpen()) CloseAlbumDetails();
+            if (IsSearchOpen()) CloseSearch(true);
+            else if (IsAlbumDetailsOpen()) CloseAlbumDetails();
             return;
         }
         if (IsAlbumDetailsOpen()) {
@@ -1125,6 +1137,10 @@
         if (document.activeElement && document.activeElement.closest && document.activeElement.closest(".view-controls")) return;
         if (IsWheelViewActive()) {
             HandleWheelKeyDown(KeyboardEvent);
+            return;
+        }
+        if (IsCrateViewActive()) {
+            HandleCrateKeyDown(KeyboardEvent);
             return;
         }
 
@@ -1493,6 +1509,7 @@
         AlbumDetailsHideTimeoutId = setTimeout(() => {
             AlbumDetailsElements.Popup.hidden = true;
             if (IsWheelViewActive()) RequestWheelFrame(); // the wheel puts its CD back and carries on turning
+            if (IsCrateViewActive()) RequestCrateFrame();
         }, PrefersReducedMotion ? 0 : 420);
         if (ReturnAlbumElement) ReturnAlbumElement.focus({ preventScroll: true });
     }
@@ -1594,8 +1611,8 @@
     function SetCollectionFooterState(NewFooterState) {
         CollectionFooterState = NewFooterState;
         if (typeof CentreWheelOnScreen === "function") {
-            requestAnimationFrame(() => CentreWheelOnScreen(false));
-            setTimeout(() => CentreWheelOnScreen(false), 520);
+            requestAnimationFrame(() => { CentreWheelOnScreen(false); if (IsCrateViewActive()) ApplyCrateSizes(); });
+            setTimeout(() => { CentreWheelOnScreen(false); if (IsCrateViewActive()) ApplyCrateSizes(); }, 520);
         }
         if (NewFooterState === "Minimised") IsFooterHoverPaused = true;
         const FooterElement = CollectionFooterElements.Footer;
@@ -2197,9 +2214,330 @@
     }
 
     /* ------------------------------------------------------------------ */
-    /* 12. View toggle (Wall / Wheel) + shuffle                            */
+    /* 12. Crate view: flick through the collection like records in a crate */
     /* ------------------------------------------------------------------ */
-    // The wheel is its own page at #wheel, so it can be linked to and the toggle remembers it.
+    // The CDs stand in one long row, packed tight and angled like a record crate. Where the
+    // mouse (or, on touch, the middle of the screen) is, the row parts: the cases there swing
+    // round to face you, the one in the gap rises a little, and its name shows underneath.
+    // Scroll, drag, flick, the arrow keys or the screen edges move through the crate. Click to open.
+
+    const CrateElements = {
+        View: document.getElementById("CrateView"),
+        Row: document.getElementById("CrateRow"),
+        Caption: document.getElementById("CrateCaption"),
+        CaptionAlbum: document.getElementById("CrateCaptionAlbum"),
+        CaptionArtist: document.getElementById("CrateCaptionArtist"),
+    };
+
+    const CRATE_MAX_ANGLE = 72;        // how far the packed cases are turned (degrees)
+    const CRATE_TURN_REACH = 4.2;      // over how many case-gaps from the parting a case turns side-on
+    const CRATE_FOLLOW = 0.12;         // 0–1, how quickly the row catches up with a scroll
+    const CRATE_FRICTION = 0.93;       // 0–1, how long a flick keeps going
+    const CRATE_EDGE_SPEED = 0.16;     // cases per frame with the mouse right at the left / right edge
+
+    const CrateState = {
+        IsBuilt: false,
+        AlbumElements: [], ItemElements: [],
+        Scroll: 0, TargetScroll: 0, Velocity: 0, Follow: CRATE_FOLLOW,
+        PartingX: 0, TargetPartingX: 0,   // where the row parts, in px from the middle of the screen
+        IsPartingLocked: false,           // keyboard / shuffle: the parting stays in the middle
+        SelectedIndex: -1,
+        PendingOpenIndex: -1, PendingOpenTime: 0,
+        Drag: null,
+        IsRunning: false, LastFrameTime: 0,
+        CaseWidth: 200, Pack: 36, Spread: 120, Depth: 20, HalfVisibleWidth: 800,
+    };
+
+    function IsCrateViewActive() {
+        return CurrentView === "Crate";
+    }
+
+    function BuildCrate() {
+        if (CrateState.IsBuilt || !CrateElements.Row) return;
+        const RowFragment = document.createDocumentFragment();
+        AlbumCollection.forEach((Album, AlbumIndex) => {
+            const ItemElement = CreateElement("div", "crate-item", { "data-crate-index": String(AlbumIndex), "data-album-id": Album.AlbumId });
+            const AlbumElement = CreateAlbumElement(Album);
+            AlbumElement.appendChild(CreateElement("span", "crate-shade", { "aria-hidden": "true" }));
+            // The spine carries the artist and album, as on a real case
+            const SpineElement = CreateElement("div", "crate-item__spine", { "aria-hidden": "true" });
+            const SpineTextElement = CreateElement("span", "crate-item__spine-text");
+            SpineTextElement.textContent = `${Album.ArtistName}  ·  ${Album.AlbumName}`;
+            SpineElement.append(SpineTextElement, CreateElement("span", "crate-shade"));
+            ItemElement.append(
+                AlbumElement,
+                SpineElement,
+                CreateElement("div", "crate-item__edge", { "aria-hidden": "true" }),
+                CreateElement("div", "crate-item__back", { "aria-hidden": "true" })
+            );
+            // Spine colour from the cover, once it has loaded
+            const CoverImageElement = AlbumElement.querySelector(".cd-cover");
+            if (CoverImageElement) {
+                const TintSpine = () => ApplyAlbumTintFromCover(CoverImageElement, ItemElement);
+                if (CoverImageElement.complete && CoverImageElement.naturalWidth) TintSpine();
+                else CoverImageElement.addEventListener("load", TintSpine, { once: true });
+            }
+            CrateState.AlbumElements.push(AlbumElement);
+            CrateState.ItemElements.push(ItemElement);
+            RowFragment.appendChild(ItemElement);
+        });
+        CrateElements.Row.appendChild(RowFragment);
+        CrateState.IsBuilt = true;
+        ApplyCrateSizes();
+    }
+
+    // Case size and spacing from the screen; the row sits in the middle of the space above the footer
+    function ApplyCrateSizes() {
+        if (!CrateState.IsBuilt) return;
+        const ViewportWidth = window.innerWidth, ViewportHeight = window.innerHeight;
+        const FooterHeight = GetFooterHeight();
+        const SpaceTop = ViewportWidth <= 640 ? 130 : 110;  // clear of the title and the buttons
+        const FOOTER_TAB_SPACE = 44;                          // the small ^ tab stays on screen when the footer is tucked away
+        const SpaceBottom = ViewportHeight - Math.max(FooterHeight, FOOTER_TAB_SPACE) - 12;
+        const IsNarrowScreen = ViewportWidth < 700;
+        const IsPortraitScreen = ViewportHeight > ViewportWidth; // tablets held upright get bigger cases too
+        // Under the cases: the crate's front board, then the album name and artist
+        const CaptionSpacePx = 74;
+        const SpaceForCasesPx = SpaceBottom - SpaceTop - CaptionSpacePx;
+        const CdSizePx = Math.round(ClampNumber(Math.min(SpaceForCasesPx / 1.35, ViewportWidth * (IsNarrowScreen || IsPortraitScreen ? 0.46 : 0.24)), 80, 300));
+        const Count = Math.max(1, CrateState.ItemElements.length);
+        CrateState.CaseWidth = CdSizePx * 1.09;
+        CrateState.Depth = CdSizePx * 0.1;
+        // Packed cases sit a spine apart; the whole crate is always wider than the screen, so it can loop
+        CrateState.Pack = Math.max(CdSizePx * 0.2, (ViewportWidth + CdSizePx * 4) / Count);
+        // Narrow screens part less, so the packed spines either side stay in view
+        CrateState.Spread = CdSizePx * (IsNarrowScreen ? 0.62 : 0.82);
+        CrateState.HalfVisibleWidth = ViewportWidth / 2 + CdSizePx * 1.2;
+        CrateElements.View.style.setProperty("--cd", `${CdSizePx}px`);
+        // On the page root, so the caption (outside the crate, above the room lighting) can line up with it
+        RootStyle.setProperty("--crate-cd", `${CdSizePx}px`);
+        // Cases sit a little below the middle of the free space, but always leave room for the board and the name underneath
+        const BaselinePx = Math.min((SpaceTop + SpaceBottom) / 2 + CdSizePx * 0.45, SpaceBottom - CdSizePx * 0.1 - CaptionSpacePx + 14);
+        RootStyle.setProperty("--crate-baseline", `${Math.round(BaselinePx)}px`);
+        CrateElements.View.style.setProperty("--crate-perspective", `${Math.round(Math.max(CdSizePx * 6, 1100))}px`);
+        WriteCrateLayout();
+    }
+
+    // Shortest distance from the scroll position to an index, round the loop
+    function GetCrateOffset(AlbumIndex, Scroll) {
+        const Count = CrateState.ItemElements.length;
+        return ((AlbumIndex - Scroll) % Count + Count * 1.5) % Count - Count / 2;
+    }
+
+    function WriteCrateLayout() {
+        const { Pack, Spread, Depth, HalfVisibleWidth, PartingX } = CrateState;
+        let NearestIndex = -1, NearestDistance = Infinity;
+        CrateState.ItemElements.forEach((ItemElement, AlbumIndex) => {
+            const PackedX = GetCrateOffset(AlbumIndex, CrateState.Scroll) * Pack;
+            const FromParting = (PackedX - PartingX) / Pack;           // in case-gaps; 0 = in the parting
+            const PushedX = PackedX + Spread * Math.tanh(FromParting / 2.1);
+            if (Math.abs(PushedX) > HalfVisibleWidth) {
+                if (!ItemElement.hidden) ItemElement.hidden = true;
+                return;
+            }
+            if (ItemElement.hidden) ItemElement.hidden = false;
+            const Closeness = ClampNumber(1 - Math.abs(FromParting) / CRATE_TURN_REACH, 0, 1);
+            const Opened = Closeness * Closeness * (3 - 2 * Closeness);  // smoothstep
+            // Packed cases face the parting, turned nearly side-on; in the parting they face you
+            const Angle = -Math.sign(FromParting) * CRATE_MAX_ANGLE * (1 - Opened);
+            const Forward = Opened * Depth * 2.2;
+            const Lift = -Math.pow(ClampNumber(1 - Math.abs(FromParting), 0, 1), 2) * CrateState.CaseWidth * 0.07;
+            ItemElement.style.transform = `translate3d(${PushedX.toFixed(1)}px, ${Lift.toFixed(1)}px, ${Forward.toFixed(1)}px) rotateY(${Angle.toFixed(2)}deg)`;
+            ItemElement.style.zIndex = String(1000 - Math.round(Math.abs(FromParting) * 10));
+            ItemElement.style.setProperty("--shade", (0.62 - Opened * 0.62).toFixed(3));
+            if (Math.abs(FromParting) < NearestDistance) {
+                NearestDistance = Math.abs(FromParting);
+                NearestIndex = AlbumIndex;
+            }
+        });
+        // The name follows the parting, but never runs off the side of the screen
+        const CaptionReachPx = Math.max(0, window.innerWidth / 2 - Math.min(226, window.innerWidth * 0.35 + 16));
+        const CaptionX = ClampNumber(PartingX, -CaptionReachPx, CaptionReachPx);
+        CrateElements.Caption.style.transform = `translateX(${CaptionX.toFixed(1)}px)`;
+        if (NearestIndex !== CrateState.SelectedIndex) SelectCrateIndex(NearestIndex);
+    }
+
+    // The case in the parting: lit, and named underneath
+    function SelectCrateIndex(AlbumIndex) {
+        if (CrateState.SelectedIndex >= 0) CrateState.ItemElements[CrateState.SelectedIndex].classList.remove("is-selected");
+        CrateState.SelectedIndex = AlbumIndex;
+        const Album = AlbumCollection[AlbumIndex];
+        if (!Album) {
+            CrateElements.Caption.classList.remove("is-visible");
+            return;
+        }
+        CrateState.ItemElements[AlbumIndex].classList.add("is-selected");
+        CrateElements.CaptionAlbum.textContent = Album.AlbumName;
+        CrateElements.CaptionArtist.textContent = Album.ArtistName;
+        CrateElements.Caption.classList.add("is-visible");
+    }
+
+    function RequestCrateFrame() {
+        if (CrateState.IsRunning || !IsCrateViewActive() || document.hidden) return;
+        CrateState.IsRunning = true;
+        CrateState.LastFrameTime = performance.now();
+        requestAnimationFrame(RunCrateFrame);
+    }
+
+    function RunCrateFrame(FrameTime) {
+        const FrameScale = Math.min((FrameTime - CrateState.LastFrameTime) / 16.667, 3);
+        CrateState.LastFrameTime = FrameTime;
+        const Ease = (Amount) => 1 - Math.pow(1 - Amount, FrameScale);
+
+        const EdgeScroll = CrateState.Drag || IsAlbumDetailsOpen() ? 0 : GetEdgeScrollAmount().X;
+        if (EdgeScroll) {
+            CrateState.TargetScroll -= EdgeScroll * CRATE_EDGE_SPEED * ShelfConfig.EdgeScrollSpeed * FrameScale;
+            CrateState.PendingOpenIndex = -1;
+        }
+        if (!CrateState.Drag && Math.abs(CrateState.Velocity) > 0.001) {
+            CrateState.TargetScroll += CrateState.Velocity * FrameScale;
+            CrateState.Velocity *= Math.pow(CRATE_FRICTION, FrameScale);
+        }
+        if (!CrateState.Drag) CrateState.Scroll += (CrateState.TargetScroll - CrateState.Scroll) * Ease(PrefersReducedMotion ? 1 : CrateState.Follow);
+        CrateState.PartingX += (CrateState.TargetPartingX - CrateState.PartingX) * Ease(PrefersReducedMotion ? 1 : 0.16);
+        WriteCrateLayout();
+
+        // Shuffle / footer list: open the album once it has arrived in the parting
+        const Remaining = Math.abs(CrateState.TargetScroll - CrateState.Scroll) + Math.abs(CrateState.TargetPartingX - CrateState.PartingX) / CrateState.Pack;
+        if (CrateState.PendingOpenIndex >= 0 && Remaining < 0.04) {
+            if (!CrateState.PendingOpenTime) CrateState.PendingOpenTime = FrameTime;
+            if (FrameTime - CrateState.PendingOpenTime > (PrefersReducedMotion ? 0 : 380)) {
+                const OpenIndex = CrateState.PendingOpenIndex;
+                CrateState.PendingOpenIndex = -1;
+                CrateState.Follow = CRATE_FOLLOW;
+                OpenAlbumDetails(CrateState.AlbumElements[OpenIndex]);
+            }
+        }
+
+        const IsSettled = !CrateState.Drag && !EdgeScroll && Math.abs(CrateState.Velocity) <= 0.001 && Remaining < 0.002 && CrateState.PendingOpenIndex < 0;
+        if (IsSettled || !IsCrateViewActive() || document.hidden) {
+            CrateState.IsRunning = false;
+            return;
+        }
+        requestAnimationFrame(RunCrateFrame);
+    }
+
+    // Bring an album into the parting, in the middle of the screen (keyboard, shuffle, footer list)
+    function MoveCrateToIndex(AlbumIndex, ExtraLaps = 0) {
+        if (AlbumIndex < 0) return;
+        CrateState.IsPartingLocked = true;
+        CrateState.TargetPartingX = 0;
+        CrateState.Velocity = 0;
+        const Count = CrateState.ItemElements.length;
+        let Difference = GetCrateOffset(AlbumIndex, CrateState.TargetScroll);
+        if (ExtraLaps) Difference = (Difference < 0 ? Difference + Count : Difference) + Count * ExtraLaps;
+        CrateState.TargetScroll += Difference;
+        RequestCrateFrame();
+    }
+
+    function GetCrateIndexInParting() {
+        return CrateState.SelectedIndex >= 0 ? CrateState.SelectedIndex : 0;
+    }
+
+    function ScrollCrateBy(Cases) {
+        CrateState.PendingOpenIndex = -1;
+        CrateState.TargetScroll += Cases;
+        RequestCrateFrame();
+    }
+
+    function HandleCrateWheel(WheelEvent) {
+        if (IsAlbumDetailsOpen()) return;
+        WheelEvent.preventDefault();
+        const Delta = Math.abs(WheelEvent.deltaX) > Math.abs(WheelEvent.deltaY) ? WheelEvent.deltaX : WheelEvent.deltaY;
+        const DeltaPixels = WheelEvent.deltaMode === 1 ? Delta * 36 : Delta;
+        ScrollCrateBy(DeltaPixels / 60 * ShelfConfig.WheelPanMultiplier);
+    }
+
+    function HandleCratePointerDown(PointerEvent) {
+        if (PointerEvent.pointerType === "mouse" && PointerEvent.button !== 0) return;
+        CrateState.Drag = { PointerId: PointerEvent.pointerId, StartX: PointerEvent.clientX, LastX: PointerEvent.clientX, LastTime: performance.now(), HasMoved: false };
+        CrateState.Velocity = 0;
+        CrateState.PendingOpenIndex = -1;
+        CrateState.Follow = CRATE_FOLLOW;
+    }
+
+    function HandleCratePointerMove(PointerEvent) {
+        // With a mouse, the row parts wherever the mouse is
+        if (PointerEvent.pointerType === "mouse" && !IsAlbumDetailsOpen() && CrateState.PendingOpenIndex < 0) {
+            CrateState.IsPartingLocked = false;
+            CrateState.TargetPartingX = ClampNumber(PointerEvent.clientX - window.innerWidth / 2, -window.innerWidth * 0.42, window.innerWidth * 0.42);
+            RequestCrateFrame();
+        }
+        const Drag = CrateState.Drag;
+        if (!Drag || PointerEvent.pointerId !== Drag.PointerId) return;
+        if (!Drag.HasMoved && Math.abs(PointerEvent.clientX - Drag.StartX) > 8) {
+            Drag.HasMoved = true;
+            CrateElements.View.setPointerCapture(PointerEvent.pointerId);
+            CrateElements.View.classList.add("is-dragging");
+        }
+        if (!Drag.HasMoved) return;
+        const Now = performance.now();
+        const DeltaCases = -(PointerEvent.clientX - Drag.LastX) / CrateState.Pack * 0.5;
+        CrateState.Scroll += DeltaCases;
+        CrateState.TargetScroll = CrateState.Scroll;
+        CrateState.Velocity = DeltaCases / Math.max(1, (Now - Drag.LastTime) / 16.667);
+        Drag.LastX = PointerEvent.clientX;
+        Drag.LastTime = Now;
+        RequestCrateFrame();
+    }
+
+    function HandleCratePointerUp(PointerEvent) {
+        const Drag = CrateState.Drag;
+        if (!Drag || PointerEvent.pointerId !== Drag.PointerId) return;
+        CrateState.Drag = null;
+        CrateElements.View.classList.remove("is-dragging");
+        if (Drag.HasMoved) {
+            // A flick keeps going; a slow drag settles straight away
+            if (performance.now() - Drag.LastTime > 80) CrateState.Velocity = 0;
+            CrateState.Velocity = ClampNumber(CrateState.Velocity, -2.5, 2.5);
+            RequestCrateFrame();
+            return;
+        }
+        // A tap: open the case that was tapped
+        const ItemElement = PointerEvent.target.closest && PointerEvent.target.closest(".crate-item");
+        if (!ItemElement) return;
+        OpenAlbumDetails(CrateState.AlbumElements[Number(ItemElement.dataset.crateIndex)]);
+    }
+
+    function HandleCrateKeyDown(KeyboardEvent) {
+        const StepDirection = { ArrowLeft: -1, KeyA: -1, ArrowUp: -1, KeyW: -1, ArrowRight: 1, KeyD: 1, ArrowDown: 1, KeyS: 1 }[KeyboardEvent.code];
+        if (StepDirection) {
+            KeyboardEvent.preventDefault();
+            CrateState.PendingOpenIndex = -1;
+            const Count = CrateState.ItemElements.length;
+            MoveCrateToIndex((GetCrateIndexInParting() + StepDirection + Count) % Count);
+            return;
+        }
+        if (KeyboardEvent.key === "Enter" || KeyboardEvent.key === " ") {
+            KeyboardEvent.preventDefault();
+            const FocusedAlbumElement = document.activeElement && document.activeElement.closest && document.activeElement.closest(".crate-item .cd");
+            OpenAlbumDetails(FocusedAlbumElement || CrateState.AlbumElements[GetCrateIndexInParting()], true);
+        }
+    }
+
+    // Tabbing to a case brings it into the parting
+    function HandleCrateFocus(FocusEvent) {
+        const AlbumElement = FocusEvent.target.closest && FocusEvent.target.closest(".crate-item .cd");
+        if (AlbumElement && !CrateState.Drag && !IsAlbumDetailsOpen()) MoveCrateToIndex(CrateState.AlbumElements.indexOf(AlbumElement));
+    }
+
+    function SetUpCrate() {
+        if (!CrateElements.View) return;
+        CrateElements.View.addEventListener("wheel", HandleCrateWheel, { passive: false });
+        CrateElements.View.addEventListener("pointerdown", HandleCratePointerDown);
+        CrateElements.View.addEventListener("pointermove", HandleCratePointerMove);
+        CrateElements.View.addEventListener("pointerup", HandleCratePointerUp);
+        CrateElements.View.addEventListener("pointercancel", HandleCratePointerUp);
+        CrateElements.View.addEventListener("focusin", HandleCrateFocus);
+        CrateElements.View.addEventListener("contextmenu", (ContextEvent) => ContextEvent.preventDefault());
+        CrateElements.View.addEventListener("dragstart", (DragEvent) => DragEvent.preventDefault());
+        document.addEventListener("visibilitychange", RequestCrateFrame);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* 13. View toggle (Wall / Wheel / Crate) + shuffle                    */
+    /* ------------------------------------------------------------------ */
+    // The wheel and the crate are their own pages at #wheel and #crate, so they can be linked to.
 
     const ViewToggleElement = document.getElementById("ViewToggle");
     const ShuffleButtonElement = document.getElementById("ShuffleButton");
@@ -2209,38 +2547,73 @@
         return CurrentView === "Wheel";
     }
 
+    const VIEW_HASHES = { Wall: "", Wheel: "#wheel", Crate: "#crate" };
+
+    function IsWallViewActive() {
+        return CurrentView === "Wall";
+    }
+
+    function GetViewFromHash() {
+        return location.hash === "#wheel" ? "Wheel" : location.hash === "#crate" ? "Crate" : location.hash === "#wall" ? "Wall" : null;
+    }
+
     function SetView(NewView) {
-        if (!WheelElements.View || NewView === CurrentView) return;
+        if (!VIEW_HASHES.hasOwnProperty(NewView) || NewView === CurrentView) return;
         if (IsAlbumDetailsOpen()) CloseAlbumDetails();
         HideHoverCaption();
         HeldPanKeys.clear();
         CancelWallShuffle();
+        UpdateWheelPreview(null);
         CurrentView = NewView;
-        const IsWheel = NewView === "Wheel";
-        if (IsWheel) BuildWheel();
-        ViewToggleElement.setAttribute("aria-checked", String(IsWheel));
+        if (NewView === "Wheel") BuildWheel();
+        if (NewView === "Crate") BuildCrate();
+        ViewToggleElement.querySelectorAll("[data-view-option]").forEach((OptionElement, OptionIndex) => {
+            const IsChosen = OptionElement.dataset.viewOption === NewView;
+            OptionElement.setAttribute("aria-checked", String(IsChosen));
+            OptionElement.tabIndex = IsChosen ? 0 : -1;
+            if (IsChosen) ViewToggleElement.style.setProperty("--chosen", String(OptionIndex));
+        });
         document.documentElement.dataset.view = NewView;
-        WheelElements.View.hidden = !IsWheel;
-        if (!IsWheel) UpdateWheelPreview(null);
-        ListeningRoomElement.hidden = IsWheel;
-        if (!IsWheel && IsWallLayoutStale) RenderWall(true); // the screen changed size while the wall was hidden
-        if (IsWheel) {
+        ListeningRoomElement.hidden = NewView !== "Wall";
+        WheelElements.View.hidden = NewView !== "Wheel";
+        if (CrateElements.View) CrateElements.View.hidden = NewView !== "Crate";
+        if (CrateElements.Caption) CrateElements.Caption.hidden = NewView !== "Crate";
+        if (NewView === "Wall") {
+            if (IsWallLayoutStale) RenderWall(true); // the screen changed size while the wall was hidden
+            RequestMotionFrame();
+        } else if (NewView === "Wheel") {
             // Swing in: the ring turns the last few CDs into place
             ApplyWheelSizes();
             StartWheelSwingIn();
         } else {
-            RequestMotionFrame();
+            ApplyCrateSizes();
+            StartCrateSwingIn();
         }
-        const NewHash = IsWheel ? "#wheel" : "";
+        const NewHash = VIEW_HASHES[NewView];
         if (location.hash !== NewHash) history.replaceState(null, "", NewHash || location.pathname + location.search);
     }
 
+    // Coming into view: the crate flicks the last few cases past
+    function StartCrateSwingIn() {
+        if (!PrefersReducedMotion) CrateState.Scroll = CrateState.TargetScroll - 9;
+        CrateState.IsPartingLocked = !CanHover;
+        RequestCrateFrame();
+    }
+
     function HandleViewHashChange() {
-        SetView(location.hash === "#wheel" ? "Wheel" : "Wall");
+        SetView(GetViewFromHash() || "Wall");
     }
 
     // Open an album wherever it sits in the current view (footer list, shuffle)
     function ShowAlbumInView(AlbumId) {
+        if (IsCrateViewActive()) {
+            const CrateIndex = AlbumCollection.findIndex((Album) => Album.AlbumId === AlbumId);
+            CrateState.Follow = 0.14;
+            CrateState.PendingOpenIndex = CrateIndex;
+            CrateState.PendingOpenTime = 0;
+            MoveCrateToIndex(CrateIndex);
+            return;
+        }
         if (!IsWheelViewActive()) {
             FindAlbumOnWall(AlbumId);
             return;
@@ -2253,6 +2626,11 @@
 
     // The CD to show (and lift) for an album when the popup moves to it; the view follows along
     function BringAlbumIntoView(Album) {
+        if (IsCrateViewActive()) {
+            const AlbumIndex = AlbumCollection.indexOf(Album);
+            MoveCrateToIndex(AlbumIndex);
+            return CrateState.AlbumElements[AlbumIndex] || null;
+        }
         if (IsWheelViewActive()) {
             const AlbumIndex = AlbumCollection.indexOf(Album);
             SpinWheelToIndex(AlbumIndex);
@@ -2267,9 +2645,17 @@
     // prize wheel; the wall glides over to it. Either way its details open when it arrives.
     function ShuffleAlbum() {
         if (AlbumCollection.length < 2 || IsAlbumDetailsOpen()) return;
-        const CurrentIndex = IsWheelViewActive() ? GetWheelShownIndex() : -1;
+        const CurrentIndex = IsWheelViewActive() ? GetWheelShownIndex() : IsCrateViewActive() ? GetCrateIndexInParting() : -1;
         let RandomIndex = Math.floor(Math.random() * (AlbumCollection.length - 1));
         if (RandomIndex >= CurrentIndex && CurrentIndex >= 0) RandomIndex += 1;
+        if (IsCrateViewActive()) {
+            // A fast flick right through the crate, slowing onto the pick
+            CrateState.Follow = 0.045;
+            CrateState.PendingOpenIndex = RandomIndex;
+            CrateState.PendingOpenTime = 0;
+            MoveCrateToIndex(RandomIndex, PrefersReducedMotion ? 0 : 1);
+            return;
+        }
         if (!IsWheelViewActive()) {
             ShuffleOnWall(AlbumCollection[RandomIndex].AlbumId);
             return;
@@ -2362,7 +2748,21 @@
 
     function SetUpViews() {
         if (!WheelElements.View || !ViewToggleElement) return;
-        ViewToggleElement.addEventListener("click", () => SetView(IsWheelViewActive() ? "Wall" : "Wheel"));
+        ViewToggleElement.addEventListener("click", (ClickEvent) => {
+            const OptionElement = ClickEvent.target.closest("[data-view-option]");
+            if (OptionElement) SetView(OptionElement.dataset.viewOption);
+        });
+        // Arrow keys move between the three options, as in any radio group
+        ViewToggleElement.addEventListener("keydown", (KeyboardEvent) => {
+            const Step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[KeyboardEvent.key];
+            if (!Step) return;
+            KeyboardEvent.preventDefault();
+            const ViewNames = Object.keys(VIEW_HASHES);
+            const NextView = ViewNames[(ViewNames.indexOf(CurrentView) + Step + ViewNames.length) % ViewNames.length];
+            SetView(NextView);
+            ViewToggleElement.querySelector(`[data-view-option="${NextView}"]`).focus();
+        });
+        SetUpCrate();
         ShuffleButtonElement.addEventListener("click", ShuffleAlbum);
         WheelElements.View.addEventListener("wheel", HandleWheelViewWheel, { passive: false });
         WheelElements.View.addEventListener("pointerdown", HandleWheelPointerDown);
@@ -2375,13 +2775,274 @@
         WheelElements.View.addEventListener("pointerleave", () => UpdateWheelPreview(null));
         document.addEventListener("visibilitychange", RequestWheelFrame);
         window.addEventListener("hashchange", HandleViewHashChange);
-        const StartView = location.hash === "#wheel" ? "Wheel" : location.hash === "#wall" ? "Wall" : ShelfConfig.DefaultView;
-        if (StartView === "Wheel") SetView("Wheel");
-        else document.documentElement.dataset.view = "Wall";
+        const StartView = GetViewFromHash() || ShelfConfig.DefaultView;
+        document.documentElement.dataset.view = "Wall";
+        if (StartView !== "Wall") SetView(StartView);
     }
 
     /* ------------------------------------------------------------------ */
-    /* 13. Intro, start-up + resize                                       */
+    /* 14. Search: type a few letters, pick an album, the view glides to it */
+    /* ------------------------------------------------------------------ */
+
+    const SEARCH_MAXIMUM_RESULTS = 8;
+    const SearchElements = {
+        Button: document.getElementById("SearchButton"),
+        Panel: document.getElementById("SearchPanel"),
+        Input: document.getElementById("SearchInput"),
+        Results: document.getElementById("SearchResults"),
+        Status: document.getElementById("SearchStatus"),
+    };
+    const SearchState = { MatchingAlbums: [], ActiveIndex: -1, IsSwallowingTap: false, SwallowTimeoutId: 0 };
+
+    function IsSearchOpen() {
+        return Boolean(SearchElements.Panel) && !SearchElements.Panel.hidden;
+    }
+
+    // Best matches first: the album name starting with what was typed, then the artist,
+    // then any word starting with it, then anything containing it
+    function GetSearchRank(Album, SearchText) {
+        const LowerSearch = SearchText.toLowerCase();
+        const AlbumName = Album.AlbumName.toLowerCase();
+        const ArtistName = Album.ArtistName.toLowerCase().replace(/^the\s+/, "");
+        if (AlbumName.startsWith(LowerSearch)) return 0;
+        if (ArtistName.startsWith(LowerSearch) || Album.ArtistName.toLowerCase().startsWith(LowerSearch)) return 1;
+        const WordStarts = `${AlbumName} ${ArtistName}`.split(/[\s\-–:&,.()/]+/);
+        if (WordStarts.some((Word) => Word.startsWith(LowerSearch))) return 2;
+        return 3;
+    }
+
+    function FindSearchMatches(SearchText) {
+        if (!SearchText) return [];
+        return AlbumCollection
+            .filter((Album) => DoesAlbumMatchSearch(Album, SearchText))
+            .map((Album) => ({ Album, Rank: GetSearchRank(Album, SearchText) }))
+            .sort((First, Second) => (First.Rank - Second.Rank) || First.Album.AlbumName.localeCompare(Second.Album.AlbumName, undefined, { sensitivity: "base" }))
+            .map((Match) => Match.Album);
+    }
+
+    function RenderSearchResults() {
+        const SearchText = SearchElements.Input.value.trim().slice(0, 60);
+        const AllMatches = FindSearchMatches(SearchText);
+        SearchState.MatchingAlbums = AllMatches.slice(0, SEARCH_MAXIMUM_RESULTS);
+        SearchState.ActiveIndex = SearchState.MatchingAlbums.length ? 0 : -1;
+
+        const ResultsFragment = document.createDocumentFragment();
+        SearchState.MatchingAlbums.forEach((Album, ResultIndex) => {
+            const ResultElement = CreateElement("li", "search-result", {
+                id: `SearchResult${ResultIndex}`,
+                role: "option",
+                "aria-selected": "false",
+                "data-result-index": String(ResultIndex),
+            });
+            const CoverElement = CreateElement("img", "search-result__cover", { alt: "", decoding: "async", draggable: "false" });
+            FillPhotoSlot(CoverElement, CoverElement, Album.FrontCoverImage);
+            const TextElement = CreateElement("span", "search-result__text");
+            const AlbumNameElement = CreateElement("span", "search-result__album");
+            AlbumNameElement.textContent = Album.AlbumName;
+            const ArtistElement = CreateElement("span", "search-result__artist");
+            ArtistElement.textContent = Album.AlbumYear ? `${Album.ArtistName} · ${Album.AlbumYear}` : Album.ArtistName;
+            TextElement.append(AlbumNameElement, ArtistElement);
+            ResultElement.append(CoverElement, TextElement);
+            ResultsFragment.appendChild(ResultElement);
+        });
+        SearchElements.Results.replaceChildren(ResultsFragment);
+        SearchElements.Input.setAttribute("aria-expanded", String(SearchState.MatchingAlbums.length > 0));
+
+        if (!SearchText) SearchElements.Status.textContent = "";
+        else if (!AllMatches.length) SearchElements.Status.textContent = "No albums match that.";
+        else if (AllMatches.length > SEARCH_MAXIMUM_RESULTS) SearchElements.Status.textContent = `${AllMatches.length} matches — keep typing to narrow it down`;
+        else SearchElements.Status.textContent = `${AllMatches.length} ${AllMatches.length === 1 ? "match" : "matches"}`;
+        HighlightSearchResult(SearchState.ActiveIndex);
+    }
+
+    function HighlightSearchResult(ResultIndex) {
+        SearchState.ActiveIndex = ResultIndex;
+        [...SearchElements.Results.children].forEach((ResultElement, Index) => {
+            ResultElement.setAttribute("aria-selected", String(Index === ResultIndex));
+        });
+        const ActiveElement = SearchElements.Results.children[ResultIndex];
+        if (ActiveElement) {
+            SearchElements.Input.setAttribute("aria-activedescendant", ActiveElement.id);
+            ActiveElement.scrollIntoView({ block: "nearest" });
+        } else {
+            SearchElements.Input.removeAttribute("aria-activedescendant");
+        }
+    }
+
+    function OpenSearch() {
+        if (!SearchElements.Panel || IsSearchOpen()) return;
+        if (IsAlbumDetailsOpen()) CloseAlbumDetails();
+        SearchElements.Panel.hidden = false;
+        SearchElements.Button.setAttribute("aria-expanded", "true");
+        SearchElements.Input.focus();
+        SearchElements.Input.select();
+        RenderSearchResults();
+    }
+
+    function CloseSearch(ShouldReturnFocus) {
+        if (!IsSearchOpen()) return;
+        SearchElements.Panel.hidden = true;
+        SearchElements.Button.setAttribute("aria-expanded", "false");
+        SearchElements.Input.setAttribute("aria-expanded", "false");
+        if (ShouldReturnFocus) SearchElements.Button.focus();
+        else if (SearchElements.Panel.contains(document.activeElement)) document.activeElement.blur();
+    }
+
+    // Close the search and let the view (wall, wheel or crate) glide to the album and open it
+    function ChooseSearchResult(ResultIndex) {
+        const Album = SearchState.MatchingAlbums[ResultIndex];
+        if (!Album) return;
+        CloseSearch(false);
+        ShowAlbumInView(Album.AlbumId);
+    }
+
+    function HandleSearchKeyDown(KeyboardEvent) {
+        const ResultCount = SearchState.MatchingAlbums.length;
+        switch (KeyboardEvent.key) {
+            case "ArrowDown":
+            case "ArrowUp":
+                KeyboardEvent.preventDefault();
+                if (ResultCount) HighlightSearchResult((SearchState.ActiveIndex + (KeyboardEvent.key === "ArrowDown" ? 1 : -1) + ResultCount) % ResultCount);
+                break;
+            case "Enter":
+                KeyboardEvent.preventDefault();
+                ChooseSearchResult(SearchState.ActiveIndex);
+                break;
+            case "Escape":
+                KeyboardEvent.preventDefault();
+                KeyboardEvent.stopPropagation();
+                if (SearchElements.Input.value) {
+                    SearchElements.Input.value = "";
+                    RenderSearchResults();
+                } else {
+                    CloseSearch(true);
+                }
+                break;
+            case "Tab":
+                CloseSearch(false);
+                break;
+            default:
+                break;
+        }
+    }
+
+    // "/" (or Ctrl / ⌘ + K) opens the search from anywhere, unless you're typing somewhere already
+    function HandleSearchShortcut(KeyboardEvent) {
+        const IsTyping = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+        const IsSlash = KeyboardEvent.key === "/" && !KeyboardEvent.metaKey && !KeyboardEvent.ctrlKey && !KeyboardEvent.altKey;
+        const IsCommandK = (KeyboardEvent.metaKey || KeyboardEvent.ctrlKey) && KeyboardEvent.key.toLowerCase() === "k";
+        if ((IsSlash && !IsTyping) || IsCommandK) {
+            KeyboardEvent.preventDefault();
+            OpenSearch();
+        }
+    }
+
+    function SetUpSearch() {
+        if (!SearchElements.Panel) return;
+        SearchElements.Button.addEventListener("click", () => (IsSearchOpen() ? CloseSearch(true) : OpenSearch()));
+        SearchElements.Input.addEventListener("input", RenderSearchResults);
+        SearchElements.Input.addEventListener("keydown", HandleSearchKeyDown);
+        SearchElements.Results.addEventListener("pointermove", (PointerEvent) => {
+            const ResultElement = PointerEvent.target.closest(".search-result");
+            if (ResultElement && PointerEvent.pointerType === "mouse") HighlightSearchResult(Number(ResultElement.dataset.resultIndex));
+        });
+        SearchElements.Results.addEventListener("click", (ClickEvent) => {
+            const ResultElement = ClickEvent.target.closest(".search-result");
+            if (ResultElement) ChooseSearchResult(Number(ResultElement.dataset.resultIndex));
+        });
+        // Tap or click anywhere else to close it. That tap only closes the search: it doesn't also
+        // open the album underneath (the other buttons, top right, still work as normal).
+        document.addEventListener("pointerdown", (PointerEvent) => {
+            if (!IsSearchOpen() || SearchElements.Panel.contains(PointerEvent.target) || SearchElements.Button.contains(PointerEvent.target)) return;
+            CloseSearch(false);
+            if (PointerEvent.target.closest && PointerEvent.target.closest(".view-controls")) return;
+            PointerEvent.stopPropagation();
+            SearchState.IsSwallowingTap = true;
+            clearTimeout(SearchState.SwallowTimeoutId);
+            SearchState.SwallowTimeoutId = setTimeout(() => { SearchState.IsSwallowingTap = false; }, 700);
+        }, true);
+        const SwallowClosingTap = (TapEvent) => {
+            if (!SearchState.IsSwallowingTap) return;
+            TapEvent.stopPropagation();
+            if (TapEvent.type === "click") {
+                TapEvent.preventDefault();
+                SearchState.IsSwallowingTap = false;
+            }
+        };
+        document.addEventListener("pointerup", SwallowClosingTap, true);
+        document.addEventListener("click", SwallowClosingTap, true);
+        window.addEventListener("keydown", HandleSearchShortcut);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* 15. Day / night: the record room after hours, or a shop by daylight */
+    /* ------------------------------------------------------------------ */
+
+    const THEME_STORAGE_KEY = "ListeningWallTheme"; // the same key as theme.js
+    const THEME_BROWSER_COLOURS = { Night: "#140b06", Day: "#e6d9c6" };
+    const ThemeButtonElement = document.getElementById("ThemeButton");
+
+    function GetCurrentTheme() {
+        return document.documentElement.dataset.theme === "Day" ? "Day" : "Night";
+    }
+
+    function ApplyTheme(ThemeName, ShouldSave) {
+        const SafeThemeName = ThemeName === "Day" ? "Day" : "Night";
+        document.documentElement.dataset.theme = SafeThemeName;
+        const ThemeColourElement = document.querySelector('meta[name="theme-color"]');
+        if (ThemeColourElement) ThemeColourElement.setAttribute("content", THEME_BROWSER_COLOURS[SafeThemeName]);
+        if (ThemeButtonElement) {
+            const NextLabel = SafeThemeName === "Day" ? "Night" : "Daylight";
+            ThemeButtonElement.setAttribute("aria-pressed", String(SafeThemeName === "Day"));
+            ThemeButtonElement.setAttribute("aria-label", NextLabel);
+            ThemeButtonElement.title = NextLabel;
+        }
+        if (ShouldSave) {
+            try { window.localStorage.setItem(THEME_STORAGE_KEY, SafeThemeName); } catch (StorageError) { /* not saved; fine */ }
+        }
+    }
+
+    function SetUpTheme() {
+        // theme.js has already applied a saved choice; otherwise use DefaultTheme from config.js
+        const HasSavedTheme = document.documentElement.dataset.theme === "Day" || document.documentElement.dataset.theme === "Night";
+        ApplyTheme(HasSavedTheme ? GetCurrentTheme() : ShelfConfig.DefaultTheme, false);
+        if (ThemeButtonElement) ThemeButtonElement.addEventListener("click", () => ApplyTheme(GetCurrentTheme() === "Day" ? "Night" : "Day", true));
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* 16. Install + offline: a service worker keeps a copy of the site    */
+    /* ------------------------------------------------------------------ */
+
+    // Trusted Types (index.html) only lets a script be loaded through a named rule: this one
+    // allows exactly one file, the site's own service worker, and refuses anything else
+    const SERVICE_WORKER_FILE = "sw.js";
+    function GetTrustedWorkerUrl() {
+        if (!window.trustedTypes || !window.trustedTypes.createPolicy) return SERVICE_WORKER_FILE;
+        const WorkerUrlPolicy = window.trustedTypes.createPolicy("listening-wall-worker", {
+            createScriptURL: (ScriptUrl) => {
+                if (ScriptUrl !== SERVICE_WORKER_FILE) throw new TypeError("Only the site's own service worker may be loaded.");
+                return ScriptUrl;
+            },
+        });
+        return WorkerUrlPolicy.createScriptURL(SERVICE_WORKER_FILE);
+    }
+
+    // Only on a real web address (https, or localhost while testing); opened as a file it does nothing
+    function RegisterOfflineSupport() {
+        if (!("serviceWorker" in navigator)) return;
+        const IsSecureAddress = window.location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(window.location.hostname);
+        if (!IsSecureAddress) return;
+        window.addEventListener("load", () => {
+            try {
+                navigator.serviceWorker.register(GetTrustedWorkerUrl(), { scope: "./" }).catch(() => { /* offline copy unavailable; the site still works */ });
+            } catch (RegistrationError) {
+                /* some embedded previews forbid service workers; the site still works */
+            }
+        });
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* 17. Intro, start-up + resize                                       */
     /* ------------------------------------------------------------------ */
 
     function RenderWall(PreserveCameraPosition) {
@@ -2437,6 +3098,7 @@
         const RevealWall = () => {
             ListeningRoomElement.classList.add("is-ready");
             if (IsWheelViewActive()) StartWheelSwingIn();
+            else if (IsCrateViewActive()) StartCrateSwingIn();
             else RequestMotionFrame();
         };
         if (!PreloaderElement || !ShelfConfig.ShowIntro || PrefersReducedMotion) {
@@ -2476,6 +3138,9 @@
                 IsWallLayoutStale = true;
                 ApplyWheelSizes();
                 RequestWheelFrame();
+            } else if (IsCrateViewActive()) {
+                IsWallLayoutStale = true;
+                ApplyCrateSizes();
             } else {
                 RenderWall(true);
             }
@@ -2499,12 +3164,15 @@
 
     function BootListeningWall() {
         ShowSiteTitle();
-        if (ShelfConfig.LightingColour) document.documentElement.dataset.lighting = ShelfConfig.LightingColour;
+        document.documentElement.dataset.lighting = PickAllowedValue(ShelfConfig.LightingColour, ["Ember", "Red", "Amber"], "Ember");
         ApplyWoodPhotoTexture();
         RenderWall(false);
         StartIntroCameraMove();
         SetUpCollectionFooter();
         SetUpViews();
+        SetUpSearch();
+        SetUpTheme();
+        RegisterOfflineSupport();
         RunPreloader();
 
         ListeningRoomElement.addEventListener("pointerdown", HandlePointerDown);
@@ -2539,7 +3207,7 @@
         document.addEventListener("gesturestart", HandleGestureStart);
         document.addEventListener("gesturechange", HandleGestureChange);
 
-        if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!IsWheelViewActive() && TilePool.Tiles[0] && parseFloat(getComputedStyle(TilePool.Tiles[0].TileElement).width) !== TilePool.TileWidth) RenderWall(true); });
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (IsWallViewActive() && TilePool.Tiles[0] && parseFloat(getComputedStyle(TilePool.Tiles[0].TileElement).width) !== TilePool.TileWidth) RenderWall(true); });
     }
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", BootListeningWall);

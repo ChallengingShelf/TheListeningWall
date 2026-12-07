@@ -14,7 +14,7 @@
        │▒▒│     \   \       /   /      │
        │▒▒│      '.  '-----'  .'       │
        │▒▒│        '-.......-'         │
-       │▒▒│   ▶ 73 CDs                 │
+       │▒▒│   ▶ 77 CDs                 │
        ╰──┴────────────────────────────╯
 
 -->
@@ -22,16 +22,36 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- Security: only this site's own scripts and styles (plus Google Fonts) may load; no plugins, no forms, no <base> tricks -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="referrer" content="strict-origin-when-cross-origin">
+<!-- Security (GitHub Pages can't send security headers, so the policy lives here):
+     everything must come from this site; scripts only from its own .js files and only through safe DOM calls
+     (Trusted Types: no HTML-from-text anywhere; one named rule lets in only the offline worker, sw.js); no plugins, frames, forms, <base> tricks or plain-http requests -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; media-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; trusted-types listening-wall-worker">
+<!-- Links out (Spotify) don't tell the other site where the visitor came from -->
+<meta name="referrer" content="no-referrer">
 <title>The Listening Wall</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#140b06">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Listening Wall">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- Link previews (WhatsApp, iMessage, Instagram, Slack…): the image needs the site's full web address -->
+<meta name="description" content="A personal CD collection to browse like shelves in a record room: the wall, the wheel and the crate.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DH Listening Wall">
+<meta property="og:title" content="DH Listening Wall">
+<meta property="og:description" content="A personal CD collection to browse like shelves in a record room.">
+<meta property="og:url" content="https://challengingshelf.github.io/TheListeningWall/">
+<meta property="og:image" content="https://challengingshelf.github.io/TheListeningWall/docs/share-card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="CD cases on wooden shelves in a dim record room">
+<meta name="twitter:card" content="summary_large_image">
+<!-- Applies a saved day / night choice before the page draws, so there's no flash -->
+<script src="theme.js"></script>
+<!-- Fonts are served from this site (fonts/): no visitor details go to a font company -->
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -49,9 +69,23 @@
     <div id="WheelRing" class="wheel-ring"></div>
 </section>
 
+<!-- The crate: the same collection packed in a row like records in a crate (third option of the toggle) -->
+<section id="CrateView" class="crate-view" aria-label="CD collection, crate view" hidden>
+    <div class="crate-stage">
+        <div id="CrateRow" class="crate-row"></div>
+    </div>
+    <div class="crate-front" aria-hidden="true"></div>
+</section>
+
 <!-- Photographic finish layers (fixed to the screen): room light, ceiling glow + lens fall-off -->
 <div class="evening-light" aria-hidden="true"></div>
 <div class="room-vignette" aria-hidden="true"></div>
+
+<!-- Crate view: the album in the parting, named under the crate -->
+<p id="CrateCaption" class="crate-caption" aria-live="polite" hidden>
+    <span id="CrateCaptionAlbum" class="crate-caption__album"></span>
+    <span id="CrateCaptionArtist" class="crate-caption__artist"></span>
+</p>
 
 <!-- Wheel view: the CD under the mouse, shown large in the corner -->
 <div id="WheelPreview" class="wheel-preview" aria-hidden="true">
@@ -63,16 +97,37 @@
 <!-- Top left: the site's name (SiteTitle in config.js); clicking it goes home (reloads on the wall) -->
 <h1 class="site-title"><a id="SiteTitle" class="site-title__link" href="./" title="Home">DH Listening Wall</a></h1>
 
-<!-- Top right: shuffle (open a random album) and the Wall / Wheel toggle -->
+<!-- Top right: search, day / night, shuffle (open a random album) and the Wall / Wheel / Crate toggle -->
 <nav class="view-controls" aria-label="View controls">
-    <button id="ShuffleButton" class="view-controls__shuffle" type="button" aria-label="Shuffle: open a random album" title="Shuffle">
+    <!-- Search: type a few letters, pick an album, and the view glides over to it (shortcut: / ) -->
+    <button id="SearchButton" class="view-controls__button" type="button" aria-label="Search the collection" title="Search ( / )" aria-expanded="false" aria-controls="SearchPanel">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></svg>
+    </button>
+    <div id="SearchPanel" class="search-panel" hidden>
+        <input id="SearchInput" class="search-panel__input" type="search" role="combobox" aria-label="Search albums, artists or years" aria-autocomplete="list" aria-expanded="false" aria-controls="SearchResults" placeholder="Album, artist or year" autocomplete="off" spellcheck="false" enterkeyhint="go" maxlength="60">
+        <ul id="SearchResults" class="search-panel__results" role="listbox" aria-label="Matching albums"></ul>
+        <p id="SearchStatus" class="search-panel__status" aria-live="polite"></p>
+    </div>
+    <!-- Day / night: the record room after hours, or a record shop in daylight -->
+    <button id="ThemeButton" class="view-controls__button" type="button" aria-pressed="false" aria-label="Daylight" title="Daylight">
+        <svg class="theme-icon theme-icon--sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg>
+        <svg class="theme-icon theme-icon--moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/></svg>
+    </button>
+    <button id="ShuffleButton" class="view-controls__button view-controls__shuffle" type="button" aria-label="Shuffle: open a random album" title="Shuffle">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5h3c2.2 0 3.4 1.1 4.6 2.9l2 3.2c1.2 1.9 2.4 2.9 4.6 2.9H20M17.5 14l2.5 2.5-2.5 2.5M3 16.5h3c1.5 0 2.6-.5 3.5-1.4M13.6 8.9c.9-.9 2-1.4 3.6-1.4H20M17.5 5l2.5 2.5-2.5 2.5"/></svg>
     </button>
-    <button id="ViewToggle" class="view-toggle" type="button" role="switch" aria-checked="false" aria-label="Wheel view" title="Wall / Wheel">
+    <div id="ViewToggle" class="view-toggle" role="radiogroup" aria-label="View">
         <span class="view-toggle__thumb" aria-hidden="true"></span>
-        <svg class="view-toggle__icon view-toggle__icon--wall" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16"/></svg>
-        <svg class="view-toggle__icon view-toggle__icon--wheel" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="4.2"/><path d="M5 9.2v5.6M19 9.2v5.6M12 7.8v8.4"/></svg>
-    </button>
+        <button type="button" class="view-toggle__option" role="radio" data-view-option="Wall" aria-checked="true" aria-label="Wall" title="Wall">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16"/></svg>
+        </button>
+        <button type="button" class="view-toggle__option" role="radio" data-view-option="Wheel" aria-checked="false" aria-label="Wheel" title="Wheel" tabindex="-1">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="4.2"/><path d="M5 9.2v5.6M19 9.2v5.6M12 7.8v8.4"/></svg>
+        </button>
+        <button type="button" class="view-toggle__option" role="radio" data-view-option="Crate" aria-checked="false" aria-label="Crate" title="Crate" tabindex="-1">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 16.5l2.5-11M8.5 16.5l2-11M13.5 16.5V5.5M17 16.5l2.5-11M3 16.5h18v3H3z"/></svg>
+        </button>
+    </div>
 </nav>
 
 <!-- Album + artist that follow the mouse over a CD -->
@@ -105,7 +160,7 @@
             <div class="collection-footer__controls">
                 <label class="collection-search">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
-                    <input id="CollectionSearch" class="collection-search__input" type="search" placeholder="Search albums or artists" aria-label="Search albums or artists" autocomplete="off" spellcheck="false" enterkeyhint="search">
+                    <input id="CollectionSearch" class="collection-search__input" type="search" placeholder="Search albums or artists" aria-label="Search albums or artists" autocomplete="off" spellcheck="false" enterkeyhint="search" maxlength="60">
                 </label>
                 <span id="CollectionFooterCount" class="collection-footer__count"></span>
                 <div class="sort-toggle" role="group" aria-label="Sort albums">

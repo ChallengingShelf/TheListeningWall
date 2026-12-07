@@ -4,3 +4,10 @@ desktop.ini
 *.zip
 .vscode/
 .idea/
+
+# Never upload secrets or private keys
+.env
+.env.*
+*.pem
+*.key
+*.p12

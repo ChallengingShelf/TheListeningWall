@@ -13,7 +13,7 @@
        │▒▒│     \   \       /   /      │
        │▒▒│      '.  '-----'  .'       │
        │▒▒│        '-.......-'         │
-       │▒▒│   ▶ 73 CDs                 │
+       │▒▒│   ▶ 77 CDs                 │
        ╰──┴────────────────────────────╯
 
 */
@@ -24,6 +24,57 @@
    pans across like a camera; every size derives from --cd (cover size),
    which app.js sets from the screen size.
    ===================================================================== */
+
+/* Fonts: served from this site (fonts/), so no visitor details go to a font company.
+   Both are SIL Open Font License 1.1 (licences in fonts/). */
+@font-face {
+    font-family: "Instrument Serif";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("fonts/instrument-serif-latin-400-normal.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: "Instrument Serif";
+    font-style: italic;
+    font-weight: 400;
+    font-display: swap;
+    src: url("fonts/instrument-serif-latin-400-italic.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: "Archivo Narrow";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("fonts/archivo-narrow-latin-400-normal.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: "Archivo Narrow";
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url("fonts/archivo-narrow-latin-500-normal.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: "Archivo Narrow";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("fonts/archivo-narrow-latin-600-normal.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: "Archivo Narrow";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("fonts/archivo-narrow-latin-700-normal.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
     color-scheme: dark;
@@ -685,7 +736,188 @@ html, body {
 @media (hover: none) { .wheel-preview { display: none; } }
 
 /* ------------------------------------------------------------------ */
-/* View controls (top right): shuffle + Wall / Wheel toggle            */
+/* Crate view: the CDs packed in a row, parting where you look         */
+/* ------------------------------------------------------------------ */
+
+.crate-view {
+    --cd: var(--crate-cd, 200px); /* --crate-cd and --crate-baseline (where the cases stand) come from app.js */
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    touch-action: none;
+    cursor: grab;
+    background:
+        radial-gradient(ellipse 55% 38% at 50% var(--crate-baseline, 60%), rgba(var(--lamp-glow), 0.14), rgba(var(--lamp-glow), 0) 70%),
+        var(--room-dark);
+    animation: WheelFadeIn 0.6s ease both;
+}
+.crate-view.is-dragging { cursor: grabbing; }
+
+.crate-stage {
+    position: absolute;
+    inset: 0;
+    perspective: var(--crate-perspective, 1400px);
+    perspective-origin: 50% 30%;
+    /* The cases stand inside the crate: nothing shows below the top of its front board */
+    clip-path: inset(0 0 calc(100% - var(--crate-baseline, 60%)) 0);
+}
+.crate-row {
+    --case-w: calc(var(--cd) * 1.09);
+    --case-h: calc(var(--cd) * 1.02);
+    --hinge: calc(var(--cd) * 0.075);
+    --depth: calc(var(--cd) * 0.1);
+    position: absolute;
+    top: var(--crate-baseline, 60%);
+    left: 50%;
+    width: 0;
+    height: 0;
+    transform-style: preserve-3d;
+}
+
+/* One case: the cover at the front, the spine on the left, a plastic edge and back */
+.crate-item {
+    --shade: 0.5;
+    --album-tint: #3a2418; /* the cover's average colour once it loads (app.js), used on the spine */
+    position: absolute;
+    left: calc(var(--case-w) / -2);
+    bottom: 0;
+    width: var(--case-w);
+    height: var(--case-h);
+    transform-style: preserve-3d;
+    will-change: transform;
+}
+.crate-item[hidden] { display: none; }
+.crate-item .cd {
+    position: absolute;
+    inset: 0;
+    transform: translateZ(calc(var(--depth) / 2));
+    transition: opacity 0.25s ease;
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
+}
+.crate-item .cd-contact-shadow { display: none; }
+.crate-item .cd.is-lifted { opacity: 0; transition-duration: 0s; }
+/* Cases further from the parting sit in shadow */
+.crate-shade {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    background: var(--crate-shadow-colour, #070201);
+    opacity: var(--shade);
+    pointer-events: none;
+}
+.crate-item__spine,
+.crate-item__edge,
+.crate-item__back {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
+}
+.crate-item__spine,
+.crate-item__edge {
+    left: calc((var(--case-w) - var(--depth)) / 2);
+    width: var(--depth);
+}
+.crate-item__spine {
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    transform: rotateY(-90deg) translateZ(calc(var(--case-w) / 2));
+    background:
+        linear-gradient(90deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 30%, rgba(0, 0, 0, 0.35)),
+        var(--album-tint);
+    border-radius: 2px;
+}
+.crate-item__spine-text {
+    max-height: 92%;
+    overflow: hidden;
+    writing-mode: vertical-rl;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: rgba(255, 248, 236, 0.92);
+    font-family: var(--font-liner);
+    font-weight: 600;
+    font-size: calc(var(--depth) * 0.5);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.crate-item__edge {
+    transform: rotateY(90deg) translateZ(calc(var(--case-w) / 2));
+    background: linear-gradient(90deg, #2a1a12, #4a3426 50%, #24150e);
+}
+.crate-item__back {
+    left: 0;
+    width: 100%;
+    transform: rotateY(180deg) translateZ(calc(var(--depth) / 2));
+    background: linear-gradient(160deg, #3a2618, #1c110b);
+    border-radius: calc(var(--cd) * 0.018);
+}
+/* The case in the parting: brighter, with a soft glow under it */
+.crate-item.is-selected .cd { filter: brightness(1.12); }
+
+/* The front board of the crate, in the shelves' wood */
+.crate-front {
+    position: absolute;
+    left: -2%;
+    right: -2%;
+    top: var(--crate-baseline, 60%); /* starts where the cases are cut off, so it never covers a cover */
+    height: calc(var(--cd) * 0.1);
+    z-index: 2;
+    pointer-events: none;
+    background:
+        linear-gradient(180deg, rgba(255, 214, 170, 0.16), rgba(0, 0, 0, 0) 8%, rgba(0, 0, 0, 0.18) 60%, rgba(0, 0, 0, 0.55)),
+        var(--wood-grain-horizontal) center / cover,
+        #4a2a18;
+    box-shadow: 0 14px 26px rgba(0, 0, 0, 0.6), inset 0 2px 0 rgba(255, 220, 180, 0.2);
+}
+
+/* The album in the parting, named under the crate */
+.crate-caption {
+    position: fixed;
+    left: 50%;
+    top: calc(var(--crate-baseline, 60%) + var(--crate-cd, 200px) * 0.1 + 14px);
+    z-index: 44; /* above the room lighting, under the footer and popup */
+    width: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+}
+.crate-caption.is-visible { opacity: 1; }
+.crate-caption[hidden] { display: none; }
+.crate-caption__album,
+.crate-caption__artist {
+    max-width: min(70vw, 420px);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    flex: none;
+}
+.crate-caption__album {
+    color: var(--paper);
+    font-family: var(--font-display);
+    font-size: clamp(20px, 2.4vw, 30px);
+    line-height: 1.15;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+}
+.crate-caption__artist {
+    margin-top: 2px;
+    color: var(--brass);
+    font-family: var(--font-liner);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------ */
+/* View controls (top right): search, day / night, shuffle + the toggle */
 /* ------------------------------------------------------------------ */
 
 .view-controls {
@@ -698,7 +930,7 @@ html, body {
     gap: 10px;
 }
 
-.view-controls__shuffle,
+.view-controls__button,
 .view-toggle {
     height: 44px;
     border: 1px solid rgba(var(--lamp-glow), 0.3);
@@ -708,18 +940,22 @@ html, body {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     transition: border-color 0.2s, background-color 0.2s;
 }
-.view-controls__shuffle:hover,
+.view-controls__button:hover,
 .view-toggle:hover { border-color: var(--brass); background: rgba(34, 12, 7, 0.9); }
-.view-controls__shuffle:focus-visible,
-.view-toggle:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.view-controls__button:focus-visible,
+.view-toggle:focus-within { border-color: var(--brass); }
+.view-controls__button:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.view-controls__button[aria-expanded="true"] { border-color: var(--brass); color: var(--brass); }
 
-.view-controls__shuffle {
+.view-controls__button {
+    flex: none;
     width: 44px;
+    padding: 0;
     display: grid;
     place-items: center;
     border-radius: 50%;
 }
-.view-controls__shuffle svg {
+.view-controls__button svg {
     width: 20px;
     height: 20px;
     fill: none;
@@ -730,28 +966,134 @@ html, body {
     transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .view-controls__shuffle:active svg { transform: rotate(-20deg) scale(0.92); }
+/* Day / night button: shows the sun at night (go to daylight) and the moon by day */
+.theme-icon--moon { display: none; }
+:root[data-theme="Day"] .theme-icon--sun { display: none; }
+:root[data-theme="Day"] .theme-icon--moon { display: block; }
+/* Small phones: the buttons sit a little closer together */
+@media (max-width: 360px) {
+    .view-controls { gap: 6px; right: calc(10px + env(safe-area-inset-right, 0px)); }
+}
 
-/* Toggle: a brass thumb slides between the shelves icon (Wall) and the ring icon (Wheel) */
-.view-toggle {
-    position: relative;
-    width: 92px;
+/* Search: a small panel under the buttons; picking an album glides the view to it */
+.search-panel {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    width: min(380px, calc(100vw - 28px));
+    padding: 10px;
+    border: 1px solid rgba(var(--lamp-glow), 0.3);
+    border-radius: 14px;
+    background: rgba(16, 6, 4, 0.92);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    animation: SearchPanelIn 0.22s ease both;
+}
+@keyframes SearchPanelIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.search-panel__input {
+    width: 100%;
+    height: 44px;
+    padding: 0 14px;
+    border: 1px solid rgba(243, 231, 211, 0.18);
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.35);
+    color: var(--paper);
+    font-family: var(--font-liner);
+    font-size: 16px; /* 16px stops iPhones zooming in on the box */
+    -webkit-user-select: text;
+    user-select: text;
+}
+.search-panel__input::placeholder { color: rgba(243, 231, 211, 0.45); }
+.search-panel__input:focus { outline: none; border-color: var(--brass); }
+.search-panel__input::-webkit-search-cancel-button { filter: invert(0.8); }
+.search-panel__results {
+    list-style: none;
+    margin: 6px 0 0;
     padding: 0;
+    max-height: min(56vh, 420px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.search-panel__results:empty { display: none; }
+.search-result {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+.search-result[aria-selected="true"] { background: rgba(var(--lamp-glow), 0.16); }
+.search-result__cover {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 2px;
+    object-fit: cover;
+    background: linear-gradient(160deg, #2a1d14, #120b07);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+.search-result__cover.is-empty-slot { visibility: hidden; }
+.search-result__text { display: flex; flex-direction: column; min-width: 0; }
+.search-result__album,
+.search-result__artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.search-result__album { color: var(--paper); font-family: var(--font-display); font-size: 19px; line-height: 1.15; }
+.search-result__artist {
+    color: var(--brass);
+    font-family: var(--font-liner);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+.search-result__match { color: var(--brass); }
+.search-panel__status {
+    margin: 0;
+    padding: 8px 6px 2px;
+    color: rgba(243, 231, 211, 0.6);
+    font-family: var(--font-liner);
+    font-size: 13px;
+}
+.search-panel__status:empty { display: none; }
+
+/* Toggle: a brass thumb slides between the shelves (Wall), the ring (Wheel) and the crate */
+.view-toggle {
+    --chosen: 0; /* which option is chosen, 0–2, set by app.js */
+    position: relative;
+    display: flex;
+    padding: 4px;
     border-radius: 22px;
 }
 .view-toggle__thumb {
     position: absolute;
     top: 4px;
     left: 4px;
-    width: 42px;
+    width: 40px;
     height: 34px;
     border-radius: 17px;
     background: var(--brass);
+    transform: translateX(calc(var(--chosen) * 40px));
     transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.view-toggle[aria-checked="true"] .view-toggle__thumb { transform: translateX(42px); }
-.view-toggle__icon {
-    position: absolute;
-    top: 11px;
+.view-toggle__option {
+    position: relative;
+    width: 40px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 17px;
+    background: none;
+    color: rgba(243, 231, 211, 0.7);
+    cursor: pointer;
+    transition: color 0.3s;
+}
+.view-toggle__option[aria-checked="true"] { color: #1c0c06; }
+.view-toggle__option:focus-visible { outline: 2px solid var(--brass); outline-offset: 1px; }
+.view-toggle__option svg {
     width: 20px;
     height: 20px;
     fill: none;
@@ -759,13 +1101,7 @@ html, body {
     stroke-width: 1.7;
     stroke-linecap: round;
     stroke-linejoin: round;
-    color: rgba(243, 231, 211, 0.7);
-    transition: color 0.3s;
 }
-.view-toggle__icon--wall { left: 15px; }
-.view-toggle__icon--wheel { right: 15px; }
-.view-toggle[aria-checked="false"] .view-toggle__icon--wall,
-.view-toggle[aria-checked="true"] .view-toggle__icon--wheel { color: #1c0c06; }
 
 /* ------------------------------------------------------------------ */
 /* Hover caption, loading counter, flying cover                        */
@@ -1512,6 +1848,73 @@ html, body {
 }
 
 /* ------------------------------------------------------------------ */
+/* Daylight: the same room as a record shop by day (day / night button) */
+/* ------------------------------------------------------------------ */
+
+/* Set on <html> by theme.js (data-theme="Day"); the night look above is the default */
+:root[data-theme="Day"] {
+    color-scheme: light;
+    --room-dark: #e6d9c6;          /* sunlit plaster */
+    --wood-back: #3b2414;
+    --ink-day: #2a170c;            /* dark text on the light room */
+    --brass-day: #9a5718;          /* brass, deep enough to read on cream */
+    --crate-shadow-colour: #5a3a22;
+    /* Daylight: an almost even, warm-white light instead of a lamp pool */
+    --lamp-glow: 255, 214, 160;
+    --ceiling-glow: 255, 236, 206;
+    --light-0: 255, 255, 252;
+    --light-1: 255, 251, 244;
+    --light-2: 246, 236, 222;
+    --light-3: 226, 210, 190;
+    --light-4: 196, 176, 152;
+}
+:root[data-theme="Day"] .evening-light {
+    /* daylight lifts the whole scene a little instead of pulling it down */
+    mix-blend-mode: soft-light;
+    background: radial-gradient(ellipse 80% 75% at 50% 44%, rgba(255, 250, 238, 0.38), rgba(255, 244, 226, 0.22) 60%, rgba(255, 236, 214, 0.08) 100%);
+}
+:root[data-theme="Day"] .room-vignette {
+    background:
+        /* sunlight from the shop window, top left */
+        radial-gradient(ellipse 70% 55% at 12% -8%, rgba(255, 246, 226, 0.35), rgba(255, 246, 226, 0) 70%),
+        radial-gradient(ellipse 90% 85% at 50% 44%, rgba(60, 34, 16, 0) 45%, rgba(60, 34, 16, 0.18) 80%, rgba(40, 22, 10, 0.38) 100%);
+}
+:root[data-theme="Day"] .site-title {
+    color: var(--ink-day);
+    /* a soft halo of daylight keeps the name readable over the covers */
+    text-shadow: 0 0 3px rgba(255, 248, 236, 0.9), 0 0 14px rgba(255, 248, 236, 0.85), 0 0 34px rgba(255, 248, 236, 0.7);
+}
+:root[data-theme="Day"] .preloader { color: var(--ink-day); background: var(--room-dark); }
+:root[data-theme="Day"] .crate-caption__album,
+:root[data-theme="Day"] .wheel-preview__album { color: var(--ink-day); text-shadow: 0 1px 10px rgba(255, 248, 236, 0.8); }
+:root[data-theme="Day"] .crate-caption__artist,
+:root[data-theme="Day"] .wheel-preview__artist { color: var(--brass-day); }
+:root[data-theme="Day"] .crate-front { box-shadow: 0 12px 22px rgba(70, 40, 18, 0.35), inset 0 2px 0 rgba(255, 230, 200, 0.35); }
+:root[data-theme="Day"] .wheel-preview__cover { box-shadow: 0 20px 44px rgba(70, 40, 18, 0.35); }
+/* Buttons and the search panel turn to cream with dark icons */
+:root[data-theme="Day"] .view-controls__button,
+:root[data-theme="Day"] .view-toggle,
+:root[data-theme="Day"] .search-panel {
+    background: rgba(255, 250, 242, 0.86);
+    border-color: rgba(120, 70, 30, 0.28);
+    color: var(--ink-day);
+    box-shadow: 0 8px 24px rgba(70, 40, 18, 0.2);
+}
+:root[data-theme="Day"] .view-controls__button:hover,
+:root[data-theme="Day"] .view-toggle:hover { background: #fffaf2; border-color: var(--brass-day); }
+:root[data-theme="Day"] .view-controls__button[aria-expanded="true"] { color: var(--brass-day); border-color: var(--brass-day); }
+:root[data-theme="Day"] .view-toggle__option { color: rgba(42, 23, 12, 0.62); }
+:root[data-theme="Day"] .view-toggle__option[aria-checked="true"] { color: #1c0c06; }
+:root[data-theme="Day"] .search-panel__input { background: #fffdf8; border-color: rgba(120, 70, 30, 0.25); color: var(--ink-day); }
+:root[data-theme="Day"] .search-panel__input::placeholder { color: rgba(42, 23, 12, 0.45); }
+:root[data-theme="Day"] .search-panel__input::-webkit-search-cancel-button { filter: none; }
+:root[data-theme="Day"] .search-result__album { color: var(--ink-day); }
+:root[data-theme="Day"] .search-result__artist,
+:root[data-theme="Day"] .search-result__match { color: var(--brass-day); }
+:root[data-theme="Day"] .search-result[aria-selected="true"] { background: rgba(154, 87, 24, 0.12); }
+:root[data-theme="Day"] .search-panel__status { color: rgba(42, 23, 12, 0.6); }
+
+/* ------------------------------------------------------------------ */
 /* Reduced motion                                                      */
 /* ------------------------------------------------------------------ */
 
@@ -1520,6 +1923,7 @@ html, body {
     .album-details__panel, .album-details__backdrop, .listening-room, .collection-footer { transition-duration: 0.01s; }
     .album-details.is-open .album-details__info > *,
     .album-details.is-open .album-details__tracklist { animation: none; }
-    .wheel-view, .site-title { animation: none; }
+    .wheel-view, .crate-view, .site-title { animation: none; }
     .view-toggle__thumb, .wheel-preview, .wheel-card { transition-duration: 0.01s; }
+    .search-panel { animation: none; }
 }
