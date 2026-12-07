@@ -1,0 +1,6 @@
+# Found a security problem with this site? Thank you: please report it privately.
+Contact: https://github.com/ChallengingShelf/TheListeningWall/security/advisories/new
+Policy: https://github.com/ChallengingShelf/TheListeningWall/blob/main/SECURITY.md
+Canonical: https://challengingshelf.github.io/TheListeningWall/.well-known/security.txt
+Preferred-Languages: en
+Expires: 2027-12-01T00:00:00.000Z
