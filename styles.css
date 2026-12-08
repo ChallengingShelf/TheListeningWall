@@ -1251,9 +1251,8 @@ html, body {
     padding-bottom: env(safe-area-inset-bottom, 0px);
     background:
         radial-gradient(ellipse 60% 120% at 20% 0%, rgba(var(--lamp-glow), 0.1), transparent 70%),
-        rgba(20, 10, 5, 0.9);
-    -webkit-backdrop-filter: blur(14px) saturate(1.1);
-    backdrop-filter: blur(14px) saturate(1.1);
+        rgba(20, 10, 5, 0.96);
+    /* no background blur: blurring the moving wall behind it every frame made scrolling stutter */
     border-top: 1px solid rgba(255, 176, 104, 0.22);
     box-shadow: 0 -24px 60px rgba(0, 0, 0, 0.55);
     color: var(--paper);
@@ -1274,9 +1273,7 @@ html, body {
     border: 1px solid rgba(255, 176, 104, 0.22);
     border-bottom: 0;
     border-radius: 14px 14px 0 0;
-    background: rgba(20, 10, 5, 0.92);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
+    background: rgba(20, 10, 5, 0.96);
     touch-action: none;
     overflow: hidden;
 }

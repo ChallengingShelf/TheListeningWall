@@ -104,11 +104,12 @@ spins round to it, the crate flicks through to it.
 | `theme.js` | Applies a visitor's day / night choice before the page draws |
 | `sw.js` | Service worker: keeps a copy for offline use |
 | `manifest.webmanifest` | Name, colours and icons for adding to a home screen |
-| `icons/` | Home-screen icons |
+| `icons/` | Browser-tab and home-screen icons (a close-up of the wall) |
 | `fonts/` | The two typefaces, served from the site (SIL Open Font License; licences included) |
 | `SECURITY.md`, `.well-known/security.txt` | How to report a security problem, and how the site is kept safe |
 | `albums.js` | Your collection |
 | `covers/` | Your front and back photos |
+| `covers/small/` | 300px copies of the front covers, used on the wall, list and search so the site loads fast. Optional: a CD without one uses its full photo |
 | `textures/` | The wood grain for the shelves |
 | `docs/` | Preview images for this README, and `share-card.jpg` for link previews (keep that one) |
 

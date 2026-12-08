@@ -4,10 +4,12 @@
    Keeps a copy of the site on the visitor's device so it opens without a
    connection and can be added to a phone's home screen.
 
-   - Pages, scripts and styles: always fetched fresh when online (so your
-     uploads show up straight away); the saved copy is used offline.
-   - Cover photos, textures and icons: shown from the saved copy at once,
-     then refreshed in the background.
+   - Pages, scripts and styles: fetched fresh when online (so your uploads
+     show up straight away); the saved copy is used offline, or if the
+     connection is too slow to answer within a few seconds.
+   - Cover photos, textures and icons: shown from the saved copy at once.
+     A saved photo is checked for a newer version at most once a day, so
+     a visit doesn't re-download the whole collection.
    - Only this site's own files are ever stored: requests to other sites
      (Spotify links) pass straight through, untouched and unsaved.
    - Only complete, successful answers are saved (no errors, no
@@ -22,7 +24,7 @@
 /* ------------------------------------------------------------------ */
 
 // Change the number to throw away every saved copy (rarely needed: code is always fetched fresh)
-const CACHE_VERSION = "v4";
+const CACHE_VERSION = "v6";
 const CACHE_NAME_PREFIX = "listening-wall-";
 const SITE_CACHE_NAME = `${CACHE_NAME_PREFIX}site-${CACHE_VERSION}`;
 const PHOTO_CACHE_NAME = `${CACHE_NAME_PREFIX}photos-${CACHE_VERSION}`;
@@ -36,7 +38,8 @@ const SITE_FILES = [
     "config.js",
     "albums.js",
     "app.js",
-    "favicon.svg",
+    "icons/favicon-32.png",
+    "icons/favicon-48.png",
     "manifest.webmanifest",
     "textures/wood-grain.jpg",
     "textures/wood-grain-vertical.jpg",
@@ -51,8 +54,12 @@ const SITE_FILES = [
 ];
 
 const PHOTO_PATTERN = /\.(?:jpe?g|png|webp|gif|avif|svg)$/i;
-// Most photos kept on a device (a 73-CD collection uses about 150); the oldest go first
+// Most photos kept on a device (a 77-CD collection uses about 230); the oldest go first
 const PHOTO_CACHE_LIMIT = 600;
+// How long a saved photo is trusted before it is checked again (in the background)
+const PHOTO_RECHECK_MS = 24 * 60 * 60 * 1000;
+// How long to wait for the network before using the saved copy of a page, script or style
+const NETWORK_WAIT_MS = 3000;
 
 /* ------------------------------------------------------------------ */
 /* 2. Install + tidy up old copies                                     */
@@ -92,13 +99,21 @@ async function TrimPhotoCache(PhotoCache) {
     for (let RequestIndex = 0; RequestIndex < ExtraCount; RequestIndex++) await PhotoCache.delete(SavedRequests[RequestIndex]);
 }
 
-// Fresh from the network; the saved copy if there's no connection
+// Fresh from the network; the saved copy if there's no connection or it's too slow to answer
 async function NetworkFirst(IncomingRequest, IsPageRequest) {
     const SiteCache = await caches.open(SITE_CACHE_NAME);
-    try {
-        const NetworkResponse = await fetch(IncomingRequest);
+    const NetworkAnswer = fetch(IncomingRequest).then((NetworkResponse) => {
         if (IsWorthSaving(NetworkResponse)) SiteCache.put(IncomingRequest, NetworkResponse.clone());
         return NetworkResponse;
+    });
+    NetworkAnswer.catch(() => { /* handled below; this stops a late failure being reported as unhandled */ });
+    try {
+        const SlowNetwork = new Promise((Resolve, Reject) => setTimeout(async () => {
+            // Too slow: use the saved copy if there is one (the fresh one is still saved when it arrives)
+            const SavedResponse = await SiteCache.match(IncomingRequest, { ignoreSearch: true });
+            if (SavedResponse) Resolve(SavedResponse);
+        }, NETWORK_WAIT_MS));
+        return await Promise.race([NetworkAnswer, SlowNetwork]);
     } catch (NetworkError) {
         const SavedResponse = await SiteCache.match(IncomingRequest, { ignoreSearch: true });
         if (SavedResponse) return SavedResponse;
@@ -110,18 +125,30 @@ async function NetworkFirst(IncomingRequest, IsPageRequest) {
     }
 }
 
-// The saved copy straight away (photos rarely change), refreshed in the background
-async function SavedThenRefresh(IncomingRequest, CacheName) {
-    const PhotoCache = await caches.open(CacheName);
-    const SavedResponse = await PhotoCache.match(IncomingRequest);
-    const NetworkUpdate = fetch(IncomingRequest)
+function FetchAndSavePhoto(IncomingRequest, PhotoCache) {
+    return fetch(IncomingRequest)
         .then((NetworkResponse) => {
             if (IsWorthSaving(NetworkResponse)) PhotoCache.put(IncomingRequest, NetworkResponse.clone()).then(() => TrimPhotoCache(PhotoCache));
             return NetworkResponse;
         })
         .catch(() => null);
-    if (SavedResponse) return SavedResponse;
-    const NetworkResponse = await NetworkUpdate;
+}
+
+// When the saved copy was fetched (the server's Date header), so it can be rechecked now and then
+function GetSavedAgeMs(SavedResponse) {
+    const SavedAt = Date.parse(SavedResponse.headers.get("date") || "");
+    return Number.isNaN(SavedAt) ? Infinity : Date.now() - SavedAt;
+}
+
+// The saved copy straight away (photos rarely change); checked for a newer one once a day at most
+async function SavedThenRefresh(IncomingRequest, CacheName) {
+    const PhotoCache = await caches.open(CacheName);
+    const SavedResponse = await PhotoCache.match(IncomingRequest);
+    if (SavedResponse) {
+        if (GetSavedAgeMs(SavedResponse) > PHOTO_RECHECK_MS) FetchAndSavePhoto(IncomingRequest, PhotoCache);
+        return SavedResponse;
+    }
+    const NetworkResponse = await FetchAndSavePhoto(IncomingRequest, PhotoCache);
     return NetworkResponse || Response.error();
 }
 

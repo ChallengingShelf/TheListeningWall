@@ -144,7 +144,7 @@
     // Letters, numbers, spaces, - _ . / only: no web addresses (so no visitor is tracked by another
     // site's images), no schemes (javascript:, data:…), no ../ climbing out of the folder, nothing that
     // could break out of a CSS url("…").
-    const SAFE_ASSET_PATH_PATTERN = /^(?!\/)(?!.*\.\.)[A-Za-z0-9 _\-.\/]{1,200}$/;
+    const SAFE_ASSET_PATH_PATTERN = /^(?!\/)(?!.*\.\.)[A-Za-z0-9 _\-./]{1,200}$/;
     function IsSafeAssetPath(AssetPath) {
         return typeof AssetPath === "string" && SAFE_ASSET_PATH_PATTERN.test(AssetPath);
     }
@@ -313,10 +313,31 @@
         return ResolvedPhotoCache.get(PhotoPath);
     }
 
+    // Small copies of the front covers (covers/small/, 300px) for places that show covers small:
+    // the wall, the footer list, search and the loading screen. A third of the download and a
+    // quarter of the memory of the full photos, which the popup, wheel and crate still use.
+    // No small copy yet (a newly added CD)? The full photo is used instead.
+    const SmallCoverCache = new Map(); // full photo path -> Promise of the small copy's URL (or the full one)
+    function GetSmallCoverPath(PhotoPath) {
+        if (!IsSafeAssetPath(PhotoPath) || !/^covers\/[^/]+$/.test(PhotoPath)) return "";
+        return PhotoPath.replace(/^covers\//, "covers/small/").replace(/\.[a-z0-9]+$/i, ".webp");
+    }
+    function ResolveSmallCover(PhotoPath) {
+        if (!PhotoPath) return Promise.resolve(null);
+        if (!SmallCoverCache.has(PhotoPath)) {
+            const SmallPath = GetSmallCoverPath(PhotoPath);
+            SmallCoverCache.set(PhotoPath, (async () => {
+                if (SmallPath && await TryLoadPhoto(SmallPath)) return SmallPath;
+                return ResolvePhoto(PhotoPath);
+            })());
+        }
+        return SmallCoverCache.get(PhotoPath);
+    }
+
     // Show the photo in an <img>, or mark the holder as an empty slot waiting for a photo
-    function FillPhotoSlot(ImageElement, HolderElement, PhotoPath) {
+    function FillPhotoSlot(ImageElement, HolderElement, PhotoPath, UseSmallCopy = false) {
         HolderElement.classList.remove("is-empty-slot");
-        ResolvePhoto(PhotoPath).then((PhotoUrl) => {
+        (UseSmallCopy ? ResolveSmallCover(PhotoPath) : ResolvePhoto(PhotoPath)).then((PhotoUrl) => {
             if (PhotoUrl) ImageElement.src = PhotoUrl;
             else HolderElement.classList.add("is-empty-slot");
         });
@@ -471,7 +492,7 @@
                 ? SlotNumber
                 : (SlotNumber + Math.floor(AlbumCollection.length / 2)) % AlbumCollection.length;
             const Album = AlbumCollection[AlbumIndex];
-            if (Album) CubbyElement.appendChild(CreateAlbumElement(Album));
+            if (Album) CubbyElement.appendChild(CreateAlbumElement(Album, true)); // the wall shows covers small
         }
         CubbyElement.appendChild(CreateElement("span", "cubby-dim", { "aria-hidden": "true" }));
         return CubbyElement;
@@ -562,7 +583,7 @@
     /* 5. Album elements (wall CD, popup tray card)                       */
     /* ------------------------------------------------------------------ */
 
-    function CreateAlbumElement(Album) {
+    function CreateAlbumElement(Album, UseSmallCover = false) {
         const NextRandom = CreateSeededRandom(Album.AlbumId);
         const AlbumElement = CreateElement("div", "cd", {
             tabindex: "0",
@@ -575,11 +596,11 @@
         AlbumElement.style.setProperty("--tilt", `${((NextRandom() - 0.5) * 1.4).toFixed(2)}deg`);
 
         AlbumElement.appendChild(CreateElement("span", "cd-contact-shadow", { "aria-hidden": "true" }));
-        AlbumElement.appendChild(CreateAlbumFrontElement(Album));
+        AlbumElement.appendChild(CreateAlbumFrontElement(Album, UseSmallCover));
         return AlbumElement;
     }
 
-    function CreateAlbumFrontElement(Album) {
+    function CreateAlbumFrontElement(Album, UseSmallCover = false) {
         const AlbumFrontElement = CreateElement("div", "cd-face cd-front");
         const CoverImageElement = CreateElement("img", "cd-cover", {
             alt: "",
@@ -587,7 +608,7 @@
             decoding: "async",
             loading: "lazy",
         });
-        FillPhotoSlot(CoverImageElement, AlbumFrontElement, Album.FrontCoverImage);
+        FillPhotoSlot(CoverImageElement, AlbumFrontElement, Album.FrontCoverImage, UseSmallCover);
         AlbumFrontElement.append(
             CoverImageElement,
             CreateEmptySlotElement(Album),
@@ -1191,8 +1212,7 @@
             HoverCaptionState.AlbumId = Album.AlbumId;
             HoverCaptionElements.Album.textContent = Album.AlbumName;
             HoverCaptionState.Width = HoverCaptionElements.Caption.offsetWidth; // measured with the real name
-            ScrambleText(HoverCaptionElements.Album, Album.AlbumName, 420);
-            ScrambleText(HoverCaptionElements.Artist, Album.ArtistName, 520);
+            HoverCaptionElements.Artist.textContent = Album.ArtistName; // shown straight away, no letter effect
         }
         if (!HoverCaptionState.IsVisible) {
             HoverCaptionState.IsVisible = true;
@@ -1275,8 +1295,10 @@
     }
 
     function OpenAlbumDetails(AlbumElement, OpenedWithKeyboard = false) {
+        if (!AlbumElement) return;
         const Album = AlbumById.get(AlbumElement.dataset.albumId);
         if (!Album) return;
+        CancelWallShuffle(); // another album was asked for: the shuffle stops
         const StartRect = AlbumElement.getBoundingClientRect(); // before the wall glides
         HideHoverCaption();
         FillAlbumDetails(Album);
@@ -1307,7 +1329,18 @@
         AlbumDetailsElements.Cover.removeAttribute("src");
         AlbumDetailsElements.Cover.alt = `${Album.AlbumName} cover`;
         AlbumDetailsElements.FrontSlotNumber.textContent = Album.AlbumNumberText;
-        FillPhotoSlot(AlbumDetailsElements.Cover, AlbumDetailsElements.Front, Album.FrontCoverImage);
+        // Front: the small copy the wall already has shows at once, then the full photo replaces it
+        // (offline, a full photo that was never viewed isn't saved, so the small copy stays)
+        AlbumDetailsElements.Front.classList.remove("is-empty-slot");
+        const ShownAlbumId = Album.AlbumId;
+        Promise.all([ResolveSmallCover(Album.FrontCoverImage), ResolvePhoto(Album.FrontCoverImage)]).then(([SmallUrl, FullUrl]) => {
+            if (AlbumDetailsElements.Case.dataset.albumId !== ShownAlbumId) return; // moved on to another album
+            if (FullUrl || SmallUrl) AlbumDetailsElements.Cover.src = FullUrl || SmallUrl;
+            else AlbumDetailsElements.Front.classList.add("is-empty-slot");
+        });
+        ResolveSmallCover(Album.FrontCoverImage).then((SmallUrl) => {
+            if (SmallUrl && AlbumDetailsElements.Case.dataset.albumId === ShownAlbumId && !AlbumDetailsElements.Cover.getAttribute("src")) AlbumDetailsElements.Cover.src = SmallUrl;
+        });
         // Back: the tracklist tray card, swapped for the photo of the real back if one is uploaded
         SetAlbumDetailsBack(CreateAlbumBackElement(Album));
         ResolvePhoto(Album.BackCoverImage).then((PhotoUrl) => {
@@ -1568,7 +1601,10 @@
     // Keep keyboard focus inside the popup while it is open
     function TrapAlbumDetailsFocus(KeyboardEvent) {
         if (KeyboardEvent.key !== "Tab" || !IsAlbumDetailsOpen()) return;
-        const FocusableElements = [AlbumDetailsElements.CloseButton, AlbumDetailsElements.PreviousButton, AlbumDetailsElements.NextButton, AlbumDetailsElements.Case, AlbumDetailsElements.Artist, AlbumDetailsElements.Spotify];
+        // Only what can take focus right now: compilations hide the Spotify button, and
+        // "Various Artists" isn't a link (focusing either would do nothing and trap the Tab key)
+        const FocusableElements = [AlbumDetailsElements.CloseButton, AlbumDetailsElements.PreviousButton, AlbumDetailsElements.NextButton, AlbumDetailsElements.Case, AlbumDetailsElements.Artist, AlbumDetailsElements.Spotify]
+            .filter((CandidateElement) => CandidateElement && !CandidateElement.hidden && !(CandidateElement.tagName === "A" && !CandidateElement.hasAttribute("href")));
         const CurrentIndex = FocusableElements.indexOf(document.activeElement);
         KeyboardEvent.preventDefault();
         const NextIndex = (CurrentIndex + (KeyboardEvent.shiftKey ? -1 : 1) + FocusableElements.length) % FocusableElements.length;
@@ -1713,7 +1749,7 @@
                 "aria-label": `Find ${Album.AlbumName} by ${Album.ArtistName} on the wall`,
             });
             const ThumbnailElement = CreateElement("img", "collection-list__cover", { alt: "", loading: "lazy", decoding: "async", draggable: "false" });
-            FillPhotoSlot(ThumbnailElement, ThumbnailElement, Album.FrontCoverImage);
+            FillPhotoSlot(ThumbnailElement, ThumbnailElement, Album.FrontCoverImage, true);
             const TextWrapElement = CreateElement("span", "collection-list__text");
             const AlbumNameElement = CreateElement("span", "collection-list__album");
             AlbumNameElement.textContent = Album.AlbumName;
@@ -1841,6 +1877,8 @@
         PendingPullIndex: -1,   // hovered long enough: comes out once the ring has brought it to the front
         BringTimeoutId: 0,
         PullTimeoutId: 0,
+        FooterCheckTimeoutId: 0,
+        IsPlacementOnHold: false, // a CD is out: the ring keeps its size and place until it goes back
         PointerTiltX: 0, PointerTiltY: 0, TiltX: 0, TiltY: 0,
         CentreY: 0, TargetCentreY: 0, // screen height of the ring's middle (kept centred above the footer)
         Scale: 1, TargetScale: 1,     // shrinks the ring when the footer takes up room
@@ -1870,6 +1908,10 @@
     // The ring is measured as it looks on screen, since leaning back makes its near side larger.
     function CentreWheelOnScreen(IsImmediate) {
         if (!WheelState.IsBuilt || !IsWheelViewActive()) return;
+        if (WheelState.PulledIndex >= 0 && !IsImmediate) {
+            WheelState.IsPlacementOnHold = true; // done once the CD goes back into the ring
+            return;
+        }
         const FooterHeight = GetFooterHeight();
         const SpaceTop = 70; // clear of the buttons, top right
         const SpaceBottom = window.innerHeight - FooterHeight - (FooterHeight ? 16 : 40);
@@ -2019,13 +2061,29 @@
         CardElement.classList.add("is-pulled");
         MarkCardsBesideFront(AlbumIndex);
         WheelState.PulledIndex = AlbumIndex;
+        // Once it has come out, make sure the footer isn't covering it: if it is, the footer tucks down
+        clearTimeout(WheelState.FooterCheckTimeoutId);
+        WheelState.FooterCheckTimeoutId = setTimeout(() => KeepPulledCardClearOfFooter(AlbumIndex), PrefersReducedMotion ? 0 : WHEEL_PULL_MS);
+    }
+
+    function KeepPulledCardClearOfFooter(AlbumIndex) {
+        if (WheelState.PulledIndex !== AlbumIndex || !IsWheelViewActive() || CollectionFooterState === "Minimised") return;
+        const CardRect = WheelState.AlbumElements[AlbumIndex].parentElement.getBoundingClientRect();
+        const FooterTop = CollectionFooterElements.Footer.getBoundingClientRect().top;
+        if (CardRect.bottom > FooterTop - 8) SetCollectionFooterState("Minimised");
     }
 
     function ReturnPulledCard() {
         if (WheelState.PulledIndex < 0) return;
+        clearTimeout(WheelState.FooterCheckTimeoutId);
         WheelState.AlbumElements[WheelState.PulledIndex].parentElement.classList.remove("is-pulled");
         MarkCardsBesideFront(-1);
         WheelState.PulledIndex = -1;
+        // The footer moved while the CD was out: now the ring can resize to fit
+        if (WheelState.IsPlacementOnHold) {
+            WheelState.IsPlacementOnHold = false;
+            CentreWheelOnScreen(false);
+        }
     }
 
     function IsPointerNearPulledCard(PointerEvent) {
@@ -2186,8 +2244,8 @@
         ResolvePhoto(Album.FrontCoverImage).then((PhotoUrl) => {
             if (WheelState.HoveredIndex === HoveredIndex && PhotoUrl) WheelElements.PreviewImage.src = PhotoUrl;
         });
-        ScrambleText(WheelElements.PreviewAlbum, Album.AlbumName, 380);
-        ScrambleText(WheelElements.PreviewArtist, Album.ArtistName, 460);
+        WheelElements.PreviewAlbum.textContent = Album.AlbumName; // shown straight away, no letter effect
+        WheelElements.PreviewArtist.textContent = Album.ArtistName;
         WheelElements.Preview.classList.add("is-visible");
     }
 
@@ -2558,12 +2616,18 @@
     }
 
     function SetView(NewView) {
-        if (!VIEW_HASHES.hasOwnProperty(NewView) || NewView === CurrentView) return;
+        if (!Object.prototype.hasOwnProperty.call(VIEW_HASHES, NewView) || NewView === CurrentView) return;
         if (IsAlbumDetailsOpen()) CloseAlbumDetails();
         HideHoverCaption();
         HeldPanKeys.clear();
         CancelWallShuffle();
         UpdateWheelPreview(null);
+        // A shuffle or list pick still on its way is dropped, so it can't pop open later
+        WheelState.PendingOpenIndex = -1;
+        WheelState.PendingPullIndex = -1;
+        WheelState.Follow = 0.08;
+        CrateState.PendingOpenIndex = -1;
+        CrateState.Follow = CRATE_FOLLOW;
         CurrentView = NewView;
         if (NewView === "Wheel") BuildWheel();
         if (NewView === "Crate") BuildCrate();
@@ -2606,6 +2670,7 @@
 
     // Open an album wherever it sits in the current view (footer list, shuffle)
     function ShowAlbumInView(AlbumId) {
+        CancelWallShuffle(); // a shuffle in progress gives way to the album asked for
         if (IsCrateViewActive()) {
             const CrateIndex = AlbumCollection.findIndex((Album) => Album.AlbumId === AlbumId);
             CrateState.Follow = 0.14;
@@ -2835,7 +2900,7 @@
                 "data-result-index": String(ResultIndex),
             });
             const CoverElement = CreateElement("img", "search-result__cover", { alt: "", decoding: "async", draggable: "false" });
-            FillPhotoSlot(CoverElement, CoverElement, Album.FrontCoverImage);
+            FillPhotoSlot(CoverElement, CoverElement, Album.FrontCoverImage, true);
             const TextElement = CreateElement("span", "search-result__text");
             const AlbumNameElement = CreateElement("span", "search-result__album");
             AlbumNameElement.textContent = Album.AlbumName;
@@ -3050,6 +3115,7 @@
         const PreviousTileProgressX = CameraState.CurrentX / CameraState.CurrentScale / TilePool.TileWidth;
         const PreviousTileProgressY = CameraState.CurrentY / CameraState.CurrentScale / TilePool.TileHeight;
 
+        CancelWallShuffle(); // its highlighted CD is about to be rebuilt
         CurrentLayoutMetrics = ComputeLayoutMetrics();
         ApplyLayoutSizes(CurrentLayoutMetrics);
         BuildTilePool(CurrentLayoutMetrics);
@@ -3063,6 +3129,12 @@
             CameraState.PreviousY = CameraState.CurrentY;
         }
         WriteCameraTransform();
+        // The popup was open on a CD that has just been rebuilt: lift the new copy instead, so
+        // closing sends the cover back to a real shelf and keyboard focus has somewhere to go
+        if (IsAlbumDetailsOpen() && IsWallViewActive() && AlbumDetailsReturnFocusElement && !AlbumDetailsReturnFocusElement.isConnected) {
+            AlbumDetailsReturnFocusElement = FindNearestAlbumElement(AlbumDetailsElements.Case.dataset.albumId);
+            if (AlbumDetailsReturnFocusElement) AlbumDetailsReturnFocusElement.classList.add("is-lifted");
+        }
     }
 
     // Frame the start of the collection, then glide in from the right, set back and turned,
@@ -3109,7 +3181,7 @@
         const MINIMUM_MS = 650, MAXIMUM_MS = 1100;
         const StartTime = performance.now();
         let IsLoaded = false;
-        const FirstCovers = AlbumCollection.slice(0, 12).map((Album) => ResolvePhoto(Album.FrontCoverImage));
+        const FirstCovers = AlbumCollection.slice(0, 12).map((Album) => (IsWallViewActive() ? ResolveSmallCover : ResolvePhoto)(Album.FrontCoverImage));
         Promise.all([document.fonts ? document.fonts.ready : null, ...FirstCovers]).then(() => { IsLoaded = true; });
 
         const StepCount = (FrameTime) => {
